@@ -17,6 +17,7 @@ from walksim.domain.crossing import validate_study as validate_crossing_study
 from walksim.domain.models import CorridorScenario, DirectionResult, ProjectInfo
 from walksim.domain.plaza import validate_study as validate_plaza_study
 from walksim.domain.shared import validate_study as validate_shared_study
+from walksim.domain.terminal import validate_study as validate_terminal_study
 from walksim.domain.walkway import validate_study
 
 MAX_FILE_BYTES = 8 * 1024 * 1024
@@ -37,11 +38,12 @@ class ProjectState:
     shared: dict = field(default_factory=dict)
     crossing: dict = field(default_factory=dict)
     corridor_draft: dict[str, str] | None = None
+    terminal: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "format": "WalkSim Mobility Project",
-            "schema_version": 7,
+            "schema_version": 8 if self.terminal else 7,
             "software_version": __version__,
             **asdict(self),
         }
@@ -84,7 +86,7 @@ def state_from_dict(data: Any) -> ProjectState:
     try:
         if not isinstance(data, dict) or data.get("format") != "WalkSim Mobility Project":
             raise ValueError("El archivo no es un proyecto WalkSim Mobility.")
-        if data.get("schema_version") not in (1, 3, 4, 5, 6, 7):
+        if data.get("schema_version") not in (1, 3, 4, 5, 6, 7, 8):
             raise ValueError("Versión de formato .wksim no compatible.")
         _finite_tree(data)
         project = ProjectInfo(**data["project"])
@@ -192,6 +194,7 @@ def state_from_dict(data: Any) -> ProjectState:
             validate_shared_study(data.get("shared", {})),
             validate_crossing_study(data.get("crossing", {})),
             corridor_draft,
+            validate_terminal_study(data.get("terminal", {})),
         )
     except (KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError("Estructura del archivo .wksim incompleta o incorrecta.") from exc
@@ -209,14 +212,16 @@ def save_project(state: ProjectState, path: str | Path) -> Path:
     if target.exists():
         try:
             old = json.loads(target.read_text(encoding="utf-8-sig"))
-            if isinstance(old, dict) and old.get("schema_version") in (1, 3, 4, 5, 6):
+            previous = old.get("schema_version") if isinstance(old, dict) else None
+            if previous in (1, 3, 4, 5, 6) or (previous == 7 and state.terminal):
                 suffix = {
                     1: ".v2-backup.wksim",
                     3: ".v3.0-backup.wksim",
                     4: ".v3.1-backup.wksim",
                     5: ".v3.2-backup.wksim",
                     6: ".v3.3-backup.wksim",
-                }[old["schema_version"]]
+                    7: ".v3.4-backup.wksim",
+                }[previous]
                 backup = target.with_name(target.stem + suffix)
                 if not backup.exists():
                     atomic_write(backup, target.read_text(encoding="utf-8-sig"))

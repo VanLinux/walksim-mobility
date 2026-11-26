@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import platform
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -42,6 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from walksim import __version__
 from walksim.csv_io import write_template
 from walksim.domain.analysis import METHODS
 from walksim.domain.models import CorridorScenario, DirectionResult, ProjectInfo, SimulationResult
@@ -59,6 +61,7 @@ from walksim.ui.navigation import CORRIDOR_TABS, RELATIONSHIPS, SUMMARIES, TAB_O
 from walksim.ui.plaza_widget import PlazaWidget
 from walksim.ui.shared_widget import SharedWidget
 from walksim.ui.styles import apply_theme, theme_colors
+from walksim.ui.terminal_widget import TerminalWidget
 from walksim.ui.walkway_widget import WalkwayWidget
 
 MANUAL_URL = (
@@ -191,7 +194,7 @@ class MainWindow(QMainWindow):
         self._pending_walkway_case = None
         self._walkway_split_sizes = [365, 780]
 
-        self.setWindowTitle("WalkSim Mobility")
+        self.setWindowTitle(f"WalkSim Mobility {__version__}")
         self.settings = QSettings("VanLinux", "WalkSim Mobility")
         self.theme = str(self.settings.value("appearance/theme", "light"))
         if self.theme not in ("light", "dark"):
@@ -291,19 +294,6 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(22, 18, 22, 12)
         root.setSpacing(12)
 
-        self.banner = QWidget()
-        header = QVBoxLayout(self.banner)
-        header.setContentsMargins(0, 0, 0, 0)
-        header.setSpacing(2)
-        title = QLabel("WalkSim Mobility")
-        title.setObjectName("pageTitle")
-        subtitle = QLabel("Ingeniería peatonal · operación, diseño y microsimulación")
-        subtitle.setObjectName("pageSubtitle")
-        subtitle.setWordWrap(True)
-        header.addWidget(title)
-        header.addWidget(subtitle)
-        root.addWidget(self.banner)
-
         self.tabs = self._tab_widget()
         self.corridor_tabs = self._tab_widget()
         self.corridor_tabs.setObjectName("workspaceTabs")
@@ -331,6 +321,9 @@ class MainWindow(QMainWindow):
         self.crossing_widget = CrossingWidget()
         self.crossing_widget.busyChanged.connect(self._crossing_busy)
         self.crossing_widget.set_dark(self.theme == "dark")
+        self.terminal_widget = TerminalWidget()
+        self.terminal_widget.busyChanged.connect(self._terminal_busy)
+        self.terminal_widget.set_dark(self.theme == "dark")
         widgets = {
             "home": self.scope_tab,
             "project": self.project_tab,
@@ -339,6 +332,7 @@ class MainWindow(QMainWindow):
             "corridor": self.corridor_tab,
             "analyses": self.analysis_widget,
             "access": self.access_widget,
+            "terminal": self.terminal_widget,
             "plaza": self.plaza_widget,
             "shared": self.shared_widget,
             "crossing": self.crossing_widget,
@@ -385,47 +379,60 @@ class MainWindow(QMainWindow):
         self.scope_browser.setHtml(
             f"""
             <style>
-              body {{ font-family: '{font.family()}'; color: {colors["ink"]}; margin: 18px; }}
+              body {{ font-family: '{font.family()}'; color: {colors["ink"]}; margin: 16px; }}
               h1 {{ color: {colors["ink"]}; font-size: 24pt; margin-bottom: 4px; }}
-              h2 {{ color: {colors["ink"]}; font-size: 14pt; margin-bottom: 4px; }}
-              .lead {{ color: {colors["muted"]}; font-size: 12pt; }}
+              h2 {{ color: {colors["ink"]}; font-size: 13pt; margin-bottom: 4px; }}
+              .lead {{ color: {colors["muted"]}; font-size: 11pt; }}
+              .panel {{ background: {colors["alternate"]}; }}
+              td {{ border-bottom: 1px solid {colors["line"]}; padding: 5px 10px; }}
               a {{ color: {colors["ink"]}; }}
             </style>
-            <h1>Inicio y alcance</h1>
-            <p class="lead">WalkSim Mobility · Análisis de movilidad peatonal y ciclista</p>
-            <p>Herramienta libre de Héctor Alonso Benítez García · GPL v3.0</p>
-
-            <h2>¿Qué puedes hacer?</h2>
-            <p>Selecciona un entorno según el problema que quieras estudiar:</p>
+            <h1>WalkSim Mobility</h1>
+            <p class="lead"><b>Inicio y alcance · Ingeniería peatonal y ciclista</b><br>
+            Herramienta libre para evaluar capacidad, operación y movilidad en instalaciones
+            de transporte.</p>
+            <table cellspacing="0">
+              <tr><td><b>Versión</b></td><td>{__version__}</td></tr>
+              <tr><td><b>Desarrollador</b></td><td>Héctor Alonso Benítez García</td></tr>
+              <tr><td><b>Licencia</b></td><td>GNU General Public License v3.0</td></tr>
+              <tr><td><b>Plataforma actual</b></td><td>{platform.system()}</td></tr>
+              <tr><td><b>Repositorio</b></td><td>
+                <a href="https://github.com/VanLinux/walksim-mobility">
+                github.com/VanLinux/walksim-mobility</a></td></tr>
+            </table>
+            <p class="panel"><b>Pestañas:</b> dos anillos identifican vistas agrupadas;
+            un anillo identifica entornos con datos y reportes propios.</p>
+            <h2>Alcance implementado</h2>
             <ul>
-              <li><b>Corredores:</b> calcula nivel de servicio, ancho o demanda admisible
-              en Walkway. Simula un tramo recto en Corredor libre y consulta ambas salidas
-              en Resultados del corredor. Complementarios reúne cálculos de aceras,
-              esperas, escaleras y cruces.</li>
-              <li><b>Accesos y colas:</b> evalúa capacidad, espera y colas en puertas,
-              torniquetes y descargas de Metro.</li>
-              <li><b>Plaza y flujos cruzados:</b> estudia recorridos de una matriz local
-              origen–destino y consulta mapas de densidad.</li>
-              <li><b>Sendero compartido:</b> evalúa el servicio peatonal y ciclista
-              por sentido, y consulta encuentros y rebases simulados.</li>
-              <li><b>Cruce semaforizado:</b> estima tiempos de recorrido y simula
-              espera, colas y cruces con un ciclo fijo.</li>
+              <li><b>Corredores:</b> nivel de servicio, ancho o demanda admisible y resultados
+              de microsimulación. Complementarios cubre aceras, esperas, escaleras y cruces.</li>
+              <li><b>Terminales:</b> ocupación de zonas y andenes, taquillas,
+              programación del servicio y mapas de densidad. Avanzado permite combinar
+              la fila de taquillas con recorridos de transferencia.</li>
+              <li><b>Accesos, plazas, senderos y cruces:</b> capacidad y espera, flujos
+              cruzados, convivencia peatón–bicicleta y operación de un cruce aislado.</li>
             </ul>
             <h2>Flujo de trabajo</h2>
             <ol>
-              <li>Identifica el estudio y registra el nombre del analista en <b>Proyecto</b>.</li>
-              <li>Abre el entorno, captura tus datos o importa un CSV. Para practicar,
-              elige <b>Proyecto → Cargar caso demostrativo</b> en el menú.</li>
-              <li>Calcula y revisa las salidas. Los botones azules identifican la
-              microsimulación y sus ajustes. Walkway abre sus resultados al terminar.</li>
-              <li>Guarda el estudio como <b>.wksim</b> o exporta el informe del análisis activo
-              desde <b>Archivo</b>. El menú <b>Ayuda</b> abre el manual y Overleaf.</li>
+              <li>Identifica el proyecto y escribe el nombre del analista.</li>
+              <li>Captura datos, importa un CSV o elige
+              <b>Proyecto → Cargar caso demostrativo</b>.</li>
+              <li>Calcula los indicadores y simula cuando necesites revisar recorridos,
+              acumulación o colas. Los botones azules identifican la microsimulación.</li>
+              <li>Guarda el estudio en <b>.wksim</b> y exporta el informe del entorno activo
+              en <b>.tex</b> desde Archivo.</li>
             </ol>
-            <h2>Alcance y límites</h2>
-            <p>Se analizan instalaciones aisladas y escenarios definidos por el usuario.
-            La microsimulación no calibra los datos, no optimiza semáforos y no sustituye
-            una revisión de seguridad o accesibilidad. Usa aforos, geometría y velocidades
-            representativos del sitio para interpretar los resultados.</p>
+            <h2>Supuestos principales</h2>
+            <ul>
+              <li>Los aforos, velocidades y periodos deben representar el sitio analizado.</li>
+              <li>Los cálculos por zona se basan en ocupaciones medias o conteos simultáneos.
+              La cola estacionaria exige el patrón de llegadas y servicio del modelo elegido.</li>
+              <li>La microsimulación usa geometrías simplificadas; distingue los resultados
+              de la observación de los recorridos que concluyen durante el despeje.</li>
+            </ul>
+            <h2>No incluido todavía</h2>
+            <p>Optimización de semáforos y redes de terminales, geometría multinivel,
+            obstáculos detallados, evacuación ni certificación de accesibilidad o seguridad.</p>
             """,
         )
 
@@ -784,7 +791,6 @@ class MainWindow(QMainWindow):
     def set_wide_view(self, enabled: bool) -> None:
         if enabled:
             self._normal_geometry = self.saveGeometry()
-            self.banner.hide()
             self.showMaximized()
         else:
             self.restoreGeometry(self._normal_geometry)
@@ -813,6 +819,7 @@ class MainWindow(QMainWindow):
         self.plaza_widget.set_dark(mode == "dark")
         self.shared_widget.set_dark(mode == "dark")
         self.crossing_widget.set_dark(mode == "dark")
+        self.terminal_widget.set_dark(mode == "dark")
         self._refresh_navigation_icons()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
@@ -823,8 +830,7 @@ class MainWindow(QMainWindow):
     def _apply_responsive_layout(self) -> None:
         width = self.width()
         compact_window = width < 700 or self.height() < 520
-        self.banner.setVisible(not compact_window and not self.wide_action.isChecked())
-        margins = (12, 8, 12, 8) if compact_window else (22, 18, 22, 12)
+        margins = (12, 8, 12, 8) if compact_window else (18, 10, 18, 10)
         self.root_layout.setContentsMargins(*margins)
         if hasattr(self, "walkway_widget"):
             self.walkway_widget.adapt(width)
@@ -895,6 +901,7 @@ class MainWindow(QMainWindow):
         self.plaza_widget.setEnabled(not busy)
         self.shared_widget.setEnabled(not busy)
         self.crossing_widget.setEnabled(not busy)
+        self.terminal_widget.setEnabled(not busy)
         self.rerun_button.setEnabled(not busy and bool(self.simulation_records))
         for action in (
             self.new_action,
@@ -1030,6 +1037,7 @@ class MainWindow(QMainWindow):
         self.plaza_widget.changed.connect(self._mark_dirty)
         self.shared_widget.changed.connect(self._mark_dirty)
         self.crossing_widget.changed.connect(self._mark_dirty)
+        self.terminal_widget.changed.connect(self._mark_dirty)
 
     def _mark_dirty(self, *_args) -> None:
         if not self._loading:
@@ -1038,7 +1046,7 @@ class MainWindow(QMainWindow):
 
     def _set_clean(self) -> None:
         title = self.current_file.name if self.current_file else "Estudio sin guardar"
-        self.setWindowTitle(f"WalkSim Mobility — {title}[*]")
+        self.setWindowTitle(f"{title}[*] — WalkSim Mobility {__version__}")
         self.setWindowModified(False)
 
     def collect_project(self) -> ProjectState:
@@ -1066,6 +1074,7 @@ class MainWindow(QMainWindow):
             self.shared_widget.export_state(),
             self.crossing_widget.export_state(),
             corridor_draft=draft,
+            terminal=self.terminal_widget.export_state(),
         )
 
     def save_to_path(self, path: str | Path) -> Path:
@@ -1161,6 +1170,7 @@ class MainWindow(QMainWindow):
         self.plaza_widget.restore(state.plaza)
         self.shared_widget.restore(state.shared)
         self.crossing_widget.restore(state.crossing)
+        self.terminal_widget.restore(state.terminal)
         self.simulation_records = state.simulations
         self.last_output_dir = None
         if self.simulation_records:
@@ -1185,6 +1195,8 @@ class MainWindow(QMainWindow):
             self._show_tab("shared")
         if state.crossing and any(c.get("analytical") for c in state.crossing["cases"]):
             self._show_tab("crossing")
+        if state.terminal:
+            self._show_tab("terminal")
         self._sync_corridor_results()
         self._loading = False
         self.rerun_button.setEnabled(bool(self.simulation_records))
@@ -1351,6 +1363,7 @@ class MainWindow(QMainWindow):
         return {
             "walkway": self.walkway_widget,
             "access": self.access_widget,
+            "terminal": self.terminal_widget,
             "plaza": self.plaza_widget,
             "shared": self.shared_widget,
             "crossing": self.crossing_widget,
@@ -1428,6 +1441,9 @@ class MainWindow(QMainWindow):
             for field in METHODS[panel.method].fields:
                 panel.inputs[field.key].setText(str(field.default))
             panel.case_name.setText(DEMO_PREFIX + METHODS[panel.method].title)
+        elif scope == "terminal":
+            if not self.terminal_widget.load_demo():
+                return
         else:
             panel = self._demo_panel(scope)
             if panel is None:
@@ -1460,6 +1476,13 @@ class MainWindow(QMainWindow):
             self._start_corridor_simulation(CORRIDOR_DEMO, example=True)
         else:
             self._demo_panel(scope).simulate()
+
+    def _terminal_busy(self, busy: bool) -> None:
+        self._busy = busy
+        self._set_busy(busy)
+        self.statusBar().showMessage(
+            "Simulando terminal…" if busy else "Terminal lista para revisar"
+        )
 
     def _crossing_busy(self, busy: bool) -> None:
         self._busy = busy

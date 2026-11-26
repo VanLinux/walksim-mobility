@@ -8,6 +8,7 @@ TAB_ORDER = (
     ("project", "Proyecto"),
     ("corridors", "Corredores"),
     ("access", "Accesos y colas"),
+    ("terminal", "Terminales"),
     ("plaza", "Plaza y flujos cruzados"),
     ("shared", "Sendero compartido"),
     ("crossing", "Cruce semaforizado"),
@@ -30,6 +31,8 @@ SUMMARIES = {
     "analyses": "Calcula ocupación, nivel de servicio o demora para aceras, esperas, "
     "escaleras y cruces mediante sus fórmulas específicas.",
     "access": "Calcula capacidad y demanda/capacidad; simula esperas, colas y tiempos de acceso.",
+    "terminal": "Dimensiona zonas y andenes, analiza taquillas y programa servicios. "
+    "Simula colas y recorridos peatonales para generar mapas de densidad.",
     "plaza": "Calcula geometría y demanda local; simula recorridos y obtiene tiempos "
     "y mapas de densidad.",
     "shared": "Calcula PLOS peatonal y BLOS ciclista por sentido; simula encuentros, "

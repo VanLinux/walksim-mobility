@@ -6,6 +6,7 @@ from walksim.domain.access import fresh as access_fresh
 from walksim.domain.crossing import fresh as crossing_fresh
 from walksim.domain.plaza import fresh as plaza_fresh
 from walksim.domain.shared import fresh as shared_fresh
+from walksim.domain.terminal import report_study
 from walksim.project import ProjectState
 from walksim.walkway_report import current_result
 
@@ -17,6 +18,7 @@ SCOPE_TITLES = {
     "plaza": "Plaza y flujos cruzados",
     "shared": "Sendero compartido",
     "crossing": "Cruce semaforizado",
+    "terminal": "Terminales y áreas de transferencia",
 }
 
 _CURRENT = {
@@ -35,6 +37,9 @@ def select_report_state(state: ProjectState, scope: str) -> ProjectState:
     if scope == "analyses":
         selected.analyses = copy.deepcopy(state.analyses)
         ready = bool(selected.analyses)
+    elif scope == "terminal":
+        selected.terminal = report_study(state.terminal)
+        ready = bool(selected.terminal)
     elif scope == "corridor":
         # El corredor muestra una ejecución, no el historial de los demás módulos.
         selected.simulations = copy.deepcopy(state.simulations[-1:])

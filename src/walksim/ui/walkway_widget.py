@@ -116,6 +116,8 @@ class StableCanvas(FigureCanvasQTAgg):
         bounds = window.screen().availableGeometry()
         dialog.resize(min(1120, bounds.width()), min(760, bounds.height()))
         layout = QVBoxLayout(dialog)
+        max_height = self.maximumHeight()
+        self.setMaximumHeight(16777215)
         layout.addWidget(self, 1)
         close = QPushButton("Cerrar")
         close.clicked.connect(dialog.accept)
@@ -124,6 +126,7 @@ class StableCanvas(FigureCanvasQTAgg):
         try:
             dialog.exec()
         finally:
+            self.setMaximumHeight(max_height)
             original.insertWidget(slot, self, stretch)
             self.show()
             dialog.deleteLater()

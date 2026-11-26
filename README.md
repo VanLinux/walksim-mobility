@@ -4,6 +4,17 @@
 
 El usuario no necesita editar archivos XML, utilizar NetEdit ni programar escenarios de SUMO.
 
+## Versión 3.5.0 — Terminales y áreas de transferencia
+
+**Terminales** permite analizar zonas y andenes, dimensionar taquillas con fila
+común y programar frecuencia, flota y posiciones de atención. El modo avanzado
+combina simulación de taquillas por eventos con recorridos SUMO de un recinto
+rectangular, salidas por tandas y mapas de densidad por celda.
+
+El módulo incluye un caso demostrativo, alternativas, plantillas CSV, exportación de
+indicadores y mapas, guardado `.wksim` e informe `.tex`. Consulta la
+[guía de Terminales](docs/TERMINALS.md) para una práctica y los supuestos del modelo.
+
 ## Versión 3.4.3 — Inicio, espacios de trabajo e informes
 
 **Inicio** presenta el alcance, los límites y el flujo de trabajo. En **Corredores**

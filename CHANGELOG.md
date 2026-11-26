@@ -1,5 +1,15 @@
 # Historial de cambios
 
+## 3.5.0 — Terminales y áreas de transferencia
+- Inicio adopta la ficha de información y alcance de HCNet. La versión se muestra
+  en esa página, en la barra de título y en Acerca de.
+- Terminales reúne áreas y densidades, taquillas M/M/c, programación del servicio,
+  alternativas, salidas CSV y un informe técnico propio.
+- El modo avanzado simula colas por eventos y recorridos con SUMO; incluye descargas
+  periódicas, conexión opcional con la taquilla y mapas de densidad media y máxima.
+- Se conserva la lectura de proyectos anteriores. Los que contienen Terminales usan
+  formato .wksim 8.
+
 ## 3.4.3 — Inicio, espacios de trabajo e informes
 
 - Inicio y alcance abre siempre al arrancar. La versión se consulta en Acerca de.

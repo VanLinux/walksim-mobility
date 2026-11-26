@@ -140,10 +140,15 @@ def build_network(x, folder, installation):
         raise SumoExecutionError("La geometría generada no coincide con la plantilla solicitada.")
 
 
-def run_plaza_simulation(raw, output_dir=None):
-    a = evaluate_plaza(raw)
-    x = PlazaInput.parse(raw)
-    entries = generate_entries(x)
+def run_plaza_simulation(raw, output_dir=None, *, scheduled_entries=None, narrow=False):
+    a = evaluate_plaza(raw, narrow=narrow)
+    x = PlazaInput.parse(raw, narrow=narrow)
+    entries = generate_entries(x) if scheduled_entries is None else sorted(scheduled_entries)
+    final = x.warmup_s + x.duration_s + x.clearance_s
+    if scheduled_entries is not None and (len(entries) > 10000 or len(entries) * final > 5_000_000):
+        raise ValueError("Reduzca la duración o demanda de la simulación (máximo 10 000 peatones).")
+    if any(not 0 <= t < final for t, _ in entries):
+        raise ValueError("Una partida está fuera del horizonte de simulación.")
     installation = detect_sumo()
     if not installation.available:
         raise SumoExecutionError("Faltan sumo o netconvert en PATH.")
@@ -172,7 +177,6 @@ def run_plaza_simulation(raw, output_dir=None):
         )
         ET.SubElement(person, "walk", edges=" ".join(route), arrivalPos="0.1")
     _write_xml(root, folder / "routes.xml")
-    final = x.warmup_s + x.duration_s + x.clearance_s
     _run_command(
         [
             installation.sumo,

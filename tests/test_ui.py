@@ -72,7 +72,10 @@ def test_small_screen_navigation_and_controls(window, width, height, columns):
     app.processEvents()
     if width < 1000:
         assert widget.results_table.horizontalScrollBar().maximum() > 0
-    assert all("SUMO" not in label.text() for label in widget.findChildren(QLabel))
+    assert all(
+        "SUMO" not in label.text()
+        for label in widget.pages["corridor_results"].findChildren(QLabel)
+    )
 
 
 def test_simulation_result_still_opens_results_tab(window, monkeypatch, tmp_path):
@@ -400,6 +403,8 @@ def test_blank_start_and_new_study_require_site_data(window):
     w, _app = window
     assert w._current_workspace() == "home"
     assert "Inicio y alcance" in w.scope_browser.toPlainText()
+    assert main_window.__version__ in w.scope_browser.toPlainText()
+    assert f"WalkSim Mobility {main_window.__version__}" in w.windowTitle()
     assert w.scope_browser.document().defaultFont().family() == "Latin Modern Roman"
     assert not w.findChild(QLabel, "versionBadge")
     assert not w.corridor_entries["length_m"].text()
@@ -488,7 +493,7 @@ def test_popup_expands_to_its_contents_and_large_view_can_be_restored(window):
     assert not isinstance(panel.canvas.parentWidget(), QDialog)
     w.wide_action.trigger()
     app.processEvents()
-    assert w.wide_action.isChecked() and w.banner.isHidden()
+    assert w.wide_action.isChecked() and w.isMaximized()
     w.wide_action.trigger()
     app.processEvents()
     assert (w.width(), w.height()) == (480, 360)

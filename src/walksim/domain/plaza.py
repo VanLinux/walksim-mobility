@@ -122,7 +122,7 @@ class PlazaInput:
         return asdict(self)
 
     @classmethod
-    def parse(cls, raw):
+    def parse(cls, raw, *, narrow=False):
         x = cls()
         if not isinstance(raw, dict) or set(raw) - set(x.to_dict()):
             raise ValueError("Campos de plaza desconocidos.")
@@ -135,7 +135,7 @@ class PlazaInput:
             x.accesses = "4" if x.template == "cross" else "3"
         limits = dict(
             length_m=(8, 100),
-            height_m=(8, 100),
+            height_m=(2 if narrow else 8, 100),
             arm_m=(2, 30),
             approach_m=(5, 50),
             speed_mps=(0.2, 3),
@@ -309,14 +309,14 @@ def grid(x):
     return cells
 
 
-def signature(raw):
+def signature(raw, *, narrow=False):
     return hashlib.sha256(
-        json.dumps(PlazaInput.parse(raw).to_dict(), sort_keys=True).encode()
+        json.dumps(PlazaInput.parse(raw, narrow=narrow).to_dict(), sort_keys=True).encode()
     ).hexdigest()
 
 
-def evaluate_plaza(raw):
-    x = PlazaInput.parse(raw)
+def evaluate_plaza(raw, *, narrow=False):
+    x = PlazaInput.parse(raw, narrow=narrow)
     total = sum(map(sum, x.od))
     access = []
     for i, p in enumerate(PORTS):
@@ -326,7 +326,7 @@ def evaluate_plaza(raw):
             )
     return dict(
         inputs=x.to_dict(),
-        signature=signature(raw),
+        signature=signature(raw, narrow=narrow),
         area_m2=area(polygon(x)),
         total_pph=total,
         accesses=access,
@@ -419,9 +419,11 @@ def validate_study(study):
     return copy.deepcopy(study)
 
 
-def validate_simulation(s):
-    x = PlazaInput.parse(s["inputs"])
-    if s["signature"] != signature(s["inputs"]) or set(s["summary"]) != set(SUMMARY_LABELS):
+def validate_simulation(s, *, narrow=False):
+    x = PlazaInput.parse(s["inputs"], narrow=narrow)
+    if s["signature"] != signature(s["inputs"], narrow=narrow) or set(s["summary"]) != set(
+        SUMMARY_LABELS
+    ):
         raise ValueError("Resumen de plaza inconsistente.")
     m = s["summary"]
     nullable = {

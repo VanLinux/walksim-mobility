@@ -59,7 +59,7 @@ class AboutDialog(QDialog):
         description = QLabel(
             f"WalkSim Mobility {__version__}\n\n"
             "Herramienta de análisis y microsimulación de movilidad peatonal y ciclista. "
-            "Permite estudiar corredores, accesos y colas, plazas, senderos compartidos "
+            "Permite estudiar corredores, terminales, accesos, colas, plazas, senderos compartidos "
             "y cruces semaforizados, y comparar alternativas.\n\n"
             "Autor: Héctor Alonso Benítez García\n"
             "Software libre · GPL-3.0-only\nCopyright © 2026 Héctor Alonso Benítez García"

@@ -32,6 +32,9 @@ _ESCAPES = {
     "≤": r"\ensuremath{\le}",
     "≥": r"\ensuremath{\ge}",
     "×": r"\ensuremath{\times}",
+    "λ": r"\ensuremath{\lambda}",
+    "μ": r"\ensuremath{\mu}",
+    "ρ": r"\ensuremath{\rho}",
     ">": r"\ensuremath{>}",
     "<": r"\ensuremath{<}",
     "\n": r"\newline{} ",
@@ -80,10 +83,14 @@ def build_report(
 ) -> str:
     if scope is not None:
         state = select_report_state(state, scope)
+    from walksim.domain.terminal import report_study
+
+    terminal = report_study(state.terminal)
     if not state.project.analyst.strip():
         raise ValueError("Indique el nombre del analista en la pestaña Proyecto antes de exportar.")
     if (
-        not state.analyses
+        not terminal
+        and not state.analyses
         and not state.simulations
         and not any(
             c.get("analytical") or c.get("simulation") for c in state.walkway.get("cases", [])
@@ -121,6 +128,9 @@ def build_report(
         included_simulations += sum(
             bool(predicate(c, "simulation")) for c in study.get("cases", [])
         )
+    for case in terminal.get("cases", []):
+        included_analyses += sum(k in case["results"] for k in ("zones", "queue", "operation"))
+        included_simulations += sum(k in case["results"] for k in ("queue_run", "movement"))
     stamp = datetime.now(ZoneInfo("America/Mexico_City")).strftime("%d/%m/%Y %H:%M")
     parts = [
         r"""\documentclass[11pt,letterpaper]{article}
@@ -229,6 +239,9 @@ revisa también el tamaño de la muestra, los pendientes y los límites del mét
     from walksim.crossing_report import sections as crossing_sections
 
     parts.append(crossing_sections(with_results(state.crossing), assets))
+    from walksim.terminal_report import sections as terminal_sections
+
+    parts.append(terminal_sections(terminal, assets))
     if state.analyses:
         parts.append("\\section{Análisis analíticos realizados}\n")
     for index, result in enumerate(state.analyses, 1):
@@ -462,4 +475,8 @@ def write_report(state: ProjectState, path: str, *, scope: str | None = None) ->
         figure.savefig(folder / name, format="pdf", bbox_inches="tight")
         figure.clear()
         assets["crossing:" + case["id"]] = (Path(folder.name) / name).as_posix()
+    from walksim.domain.terminal import report_study
+    from walksim.terminal_report import write_assets
+
+    assets.update(write_assets(report_study(state.terminal), target))
     atomic_write(target, build_report(state, assets, scope=scope))

@@ -10,7 +10,7 @@ from PySide6.QtCore import QEvent, QSettings
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from walksim import __version__
-from walksim.domain import access, crossing, plaza, shared, walkway
+from walksim.domain import access, crossing, plaza, shared, terminal, walkway
 from walksim.domain.analysis import calculate
 from walksim.domain.models import CorridorScenario, DirectionResult, SimulationResult
 from walksim.project import ProjectState, load_project
@@ -45,6 +45,12 @@ def mixed():
         c = factory("SENTINEL_" + scope)
         c["analytical"] = evaluate(c["inputs"])
         setattr(state, scope, dict(cases=[c], selected_id=c["id"]))
+    t = terminal.new_case("SENTINEL_terminal", demo=True)
+    t["results"]["zones"] = {
+        "signature": terminal.signature(t["inputs"], "zones"),
+        "data": terminal.evaluate_zones(t["inputs"]["zones"]),
+    }
+    state.terminal = dict(cases=[t], selected_id=t["id"])
     state.analyses = [
         calculate(
             "queue", dict(area_m2=30, excluded_area_m2=3, occupants=35), "SENTINEL_analyses"
@@ -58,7 +64,7 @@ def mixed():
 def test_scoped_report_includes_only_its_workspace(mixed, scope):
     before = mixed.to_dict()
     text = build_report(mixed, scope=scope)
-    for name in (*MODULES, "analyses"):
+    for name in (*MODULES, "analyses", "terminal"):
         assert (tex_escape("SENTINEL_" + name) in text) == (name == scope)
     assert (r"\section{Microsimulación peatonal}" in text) == (scope == "corridor")
     assert r"Héctor \& equipo" in text
