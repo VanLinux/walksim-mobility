@@ -47,6 +47,8 @@ from walksim.domain.access import (
 )
 from walksim.report import display
 from walksim.sumo.access import run_access_simulation
+from walksim.ui.controls import FullComboBox
+from walksim.ui.demonstrations import blank_case, is_blank_case
 from walksim.ui.navigation import SUMMARIES
 from walksim.ui.walkway_widget import ORIGINS, StableCanvas, WalkwayWidget
 
@@ -68,6 +70,7 @@ class AccessWorker(QThread):
 
 
 class AccessWidget(WalkwayWidget):
+    workspace_key = "access"
     fresh = staticmethod(fresh)
     case_factory = staticmethod(new_case)
     export_stem = "accesos"
@@ -84,7 +87,7 @@ class AccessWidget(WalkwayWidget):
 
     def __init__(self):
         QWidget.__init__(self)
-        self.cases = [self.case_factory()]
+        self.cases = [blank_case(self.workspace_key)]
         self.selected_id = self.cases[0]["id"]
         self._loading, self.dark, self.worker, self._last_plot = True, False, None, None
         self.fields, self.form_rows = {}, {}
@@ -103,7 +106,7 @@ class AccessWidget(WalkwayWidget):
             label.setWordWrap(True)
             layout.addWidget(label)
         self.case_bar = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        self.case_selector = QComboBox()
+        self.case_selector = FullComboBox()
         self.case_selector.setMinimumContentsLength(10)
         self.case_selector.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
@@ -194,17 +197,18 @@ class AccessWidget(WalkwayWidget):
             form = self._form(box)
             for key in keys:
                 self._row(form, key)
+            if "duration_s" in keys:
+                box.setObjectName("simulationOptions")
             if "stairs" in keys:
                 self.metro_box = box
             layout.addWidget(box)
         note = QLabel(
-            "Las capacidades iniciales son ejemplos editables. Sustitúyalas por datos "
-            "observados o valores sustentados para su instalación."
+            "Capture capacidades observadas o valores sustentados para su instalación."
         )
         note.setObjectName("pageSubtitle")
         note.setWordWrap(True)
         layout.addWidget(note)
-        self.origin = QComboBox()
+        self.origin = FullComboBox()
         self.origin.addItem("Dato introducido por el analista", "entered")
         self.origin.addItem("Dato observado en campo", "observed")
         layout.addWidget(self.origin)
@@ -221,8 +225,7 @@ class AccessWidget(WalkwayWidget):
             b.clicked.connect(handler)
             if i < 2:
                 buttons.addWidget(b, i, 0, 1, 2)
-                if i == 1:
-                    b.setObjectName("primaryButton")
+                b.setObjectName("simulationButton" if handler == self.simulate else "primaryButton")
             else:
                 buttons.addWidget(b, 2, i - 2)
         layout.addLayout(buttons)
@@ -283,6 +286,9 @@ class AccessWidget(WalkwayWidget):
         self.canvas = StableCanvas(self.figure)
         self.canvas.setMinimumHeight(320)
         gl.addWidget(self.canvas, 1)
+        enlarge = QPushButton("Ampliar gráfica")
+        enlarge.clicked.connect(self.canvas.open_large)
+        gl.addWidget(enlarge)
         exports = QHBoxLayout()
         for text, handler in [
             ("Guardar gráfica", self.export_plot),
@@ -498,7 +504,7 @@ class AccessWidget(WalkwayWidget):
         return copy.deepcopy(dict(cases=self.cases, selected_id=self.selected_id))
 
     def restore(self, study):
-        self.cases = copy.deepcopy(study["cases"]) if study else [new_case()]
+        self.cases = copy.deepcopy(study["cases"]) if study else [blank_case("access")]
         self.selected_id = study["selected_id"] if study else self.cases[0]["id"]
         self._refresh_selector()
         self._load_current()
@@ -509,16 +515,21 @@ class AccessWidget(WalkwayWidget):
             return
         try:
             cases = import_cases(path)
-            if len(self.cases) + len(cases) > 30:
+            if len(self.cases) - int(is_blank_case(self.current, "access")) + len(cases) > 30:
                 raise ValueError("Máximo 30 escenarios por módulo.")
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "CSV", str(exc))
             return
+        if is_blank_case(self.current, "access"):
+            self.cases.remove(self.current)
         self.cases.extend(cases)
         self.selected_id = cases[0]["id"]
         self._refresh_selector()
         self._load_current()
         self.changed.emit()
+
+    def template_options(self):
+        return {key: self.current["inputs"][key] for key in CHOICES}
 
     def template_csv(self, *_args):
         path, _ = QFileDialog.getSaveFileName(
@@ -526,7 +537,7 @@ class AccessWidget(WalkwayWidget):
         )
         if path:
             try:
-                template(path, self.current["inputs"])
+                template(path, self.template_options())
             except (ValueError, OSError) as exc:
                 QMessageBox.warning(self, "Plantilla", str(exc))
 

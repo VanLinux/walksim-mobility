@@ -36,6 +36,7 @@ class ProjectState:
     plaza: dict = field(default_factory=dict)
     shared: dict = field(default_factory=dict)
     crossing: dict = field(default_factory=dict)
+    corridor_draft: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -101,6 +102,13 @@ def state_from_dict(data: Any) -> ProjectState:
             or corridor.validate()
         ):
             raise ValueError("Parámetros del corredor no válidos.")
+        corridor_draft = data.get("corridor_draft")
+        if corridor_draft is not None and (
+            not isinstance(corridor_draft, dict)
+            or set(corridor_draft) != {item.name for item in fields(CorridorScenario)}
+            or any(not isinstance(raw, str) for raw in corridor_draft.values())
+        ):
+            raise ValueError("Borrador de corredor incorrecto.")
         active = data.get("active_method", "walkway")
         if active not in METHODS:
             raise ValueError("Análisis activo desconocido.")
@@ -183,6 +191,7 @@ def state_from_dict(data: Any) -> ProjectState:
             validate_plaza_study(data.get("plaza", {})),
             validate_shared_study(data.get("shared", {})),
             validate_crossing_study(data.get("crossing", {})),
+            corridor_draft,
         )
     except (KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError("Estructura del archivo .wksim incompleta o incorrecta.") from exc

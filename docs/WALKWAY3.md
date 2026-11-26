@@ -27,10 +27,10 @@ son fases posteriores: no se presentan como implementados.
    gráficas a PNG/PDF y las series a CSV.
 9. En **Archivo**, guarde `.wksim` o exporte el informe `.tex` con el analista.
 
-**Simular ejemplo** añade un escenario didáctico independiente y lo ejecuta;
-no sustituye las alternativas existentes. Las operaciones Nuevo/Abrir/Guardar/
-Exportar están únicamente en Archivo, sin barra redundante. Ayuda incluye guía,
-metodología y Acerca de. Se conservan los modos claro y oscuro y el desplazamiento
+**Proyecto → Cargar caso demostrativo** añade un escenario didáctico. Para ejecutarlo,
+use **Simular caso demostrativo** o el botón de microsimulación del escenario.
+Nuevo, Abrir, Guardar y Exportar se encuentran en Archivo. Ayuda incluye el Manual,
+Link Overleaf, Metodología Walkway y Acerca de. Se conservan los modos claro y oscuro y el desplazamiento
 para pantallas pequeñas; las acciones de escenario se apilan en ventanas estrechas.
 
 ## Demanda: dos bases alternativas
@@ -233,10 +233,10 @@ se mantiene la lectura de los esquemas de esta guía.
 
 Abra esta pestaña y use Archivo → Exportar reporte .tex. Solo se incluyen los casos con resultados actuales de este módulo, su método, entradas, procedencia y gráficas. Los resultados obsoletos se excluyen. El nombre del analista se conserva en Proyecto; guardar .wksim sigue guardando todos los módulos.
 
-## Navegación desde 3.4.2
+## Navegación desde 3.4.3
 
-Walkway y Resultados del corredor son adyacentes. Calcule el escenario y ejecute su microsimulación desde Walkway; al terminar correctamente se abre Resultados del corredor con **Origen: Walkway** y el nombre del escenario. Allí se consultan las mismas tablas, comparación, gráficas y datos que en Walkway. **Volver a Walkway** regresa al formulario sin perder la selección ni los resultados.
+Dentro de Corredores, Walkway y Resultados del corredor son adyacentes. Calcule el escenario y ejecute su microsimulación desde Walkway; al terminar correctamente se abre Resultados del corredor con **Origen: Walkway** y el nombre del escenario. Allí se consultan las mismas tablas, comparación, gráficas y datos que en Walkway. **Volver a Walkway** regresa al formulario sin perder la selección ni los resultados.
 
 Corredor libre conserva su propia simulación y utiliza esa vista con **Origen: Corredor libre**. El origen permanece explícito aunque se cambie de pestaña durante la ejecución. Desde Archivo, el reporte corresponde a la fuente mostrada. Una ejecución fallida no cambia automáticamente de ventana.
 
-Los iconos de dos anillos enlazados identifican las ventanas relacionadas; el anillo sencillo distingue módulos independientes. Complementarios se agrupa junto a Corredor libre porque algunos casos analíticos pueden prepararle datos mediante su botón. No hay transferencia automática de datos entre Walkway y Corredor libre.
+El icono de dos anillos identifica Corredores; un anillo distingue a cada módulo independiente. Complementarios se agrupa junto a Corredor libre porque algunos casos analíticos pueden prepararle datos mediante su botón. No hay transferencia automática de datos entre Walkway y Corredor libre.

@@ -19,8 +19,8 @@ incluidos son sintéticos. El analista debe sustituirlos por datos del sitio.
 11. Guarde el proyecto `.wksim` y exporte el reporte `.tex` desde Archivo.
 
 **Simular mis datos**, dentro de esta pestaña, ejecuta su caso.
-**Simulación → Simular ejemplo** añade y ejecuta una plaza con datos de muestra;
-no reemplaza ni ejecuta los datos introducidos en su caso.
+**Proyecto → Cargar caso demostrativo** añade una plaza de muestra.
+**Simular caso demostrativo** ejecuta el caso de muestra seleccionado.
 
 ## Plantillas y accesos
 

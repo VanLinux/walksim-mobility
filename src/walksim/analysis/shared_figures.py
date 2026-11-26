@@ -2,7 +2,10 @@
 
 from matplotlib.figure import Figure
 
+from walksim.analysis.plot_style import use_plot_font
 
+
+@use_plot_font
 def draw_shared(figure, analytical=None, result=None, dark=False):
     figure.clear()
     bg, ink, grid = ("#292B2F", "#E7E8E9", "#555960") if dark else ("#FFFFFF", "#30343B", "#DADDE0")

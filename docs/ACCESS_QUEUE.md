@@ -21,7 +21,8 @@ capacidades sustentadas para la instalación estudiada.
 11. Guarde `.wksim`. Exporte comparación, series CSV o gráficas. Archivo exporta el reporte `.tex`.
 
 **Simular mis datos**, dentro del módulo, ejecuta el caso seleccionado.
-**Simulación → Simular ejemplo** añade y ejecuta un ejemplo de accesos y colas.
+**Proyecto → Cargar caso demostrativo** añade un caso de accesos y colas que
+se puede ejecutar con **Simular caso demostrativo**.
 
 ## Patrones
 

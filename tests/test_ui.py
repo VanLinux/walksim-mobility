@@ -32,11 +32,11 @@ def window(tmp_path, monkeypatch):
 
 def test_theme_persists_without_changing_scenario(window):
     widget, app = window
-    widget.width_spin.setValue(4.75)
+    widget.corridor_entries["width_m"].setText("4.75")
     for theme in ("dark", "light", "dark"):
         widget.set_theme(theme)
         app.processEvents()
-        assert widget.width_spin.value() == 4.75
+        assert widget.corridor_entries["width_m"].text() == "4.75"
         lightness = widget.preview.palette().color(QPalette.ColorRole.Text).lightness()
         assert (lightness > 128) == (theme == "dark")
         assert widget.settings.value("appearance/theme") == theme
@@ -60,12 +60,13 @@ def test_small_screen_navigation_and_controls(window, width, height, columns):
         assert position[:2] == (index // columns, index % columns)
     expected = Qt.Orientation.Vertical if width < 900 else Qt.Orientation.Horizontal
     assert widget.corridor_splitter.orientation() == expected
-    widget.tabs.setCurrentIndex(4)
+    widget._show_tab("corridor")
     app.processEvents()
-    scroll = widget.tabs.widget(4)
-    scroll.ensureWidgetVisible(widget.seed_spin)
+    scroll = widget.pages["corridor"]
+    seed = widget.corridor_entries["seed"]
+    scroll.ensureWidgetVisible(seed)
     app.processEvents()
-    center = widget.seed_spin.mapTo(scroll.viewport(), widget.seed_spin.rect().center())
+    center = seed.mapTo(scroll.viewport(), seed.rect().center())
     assert scroll.viewport().rect().contains(center)
     widget._show_tab("corridor_results")
     app.processEvents()
@@ -85,6 +86,7 @@ def test_simulation_result_still_opens_results_tab(window, monkeypatch, tmp_path
             result=SimulationResult(ab=result, ba=result, total=result),
         ),
     )
+    widget.load_demo("corridor")
     widget.simulate()
     import time
 
@@ -104,18 +106,19 @@ def test_save_open_restores_partial_forms_and_results(window, tmp_path):
     widget.project_analyst.setText("Héctor")
     panel = widget.analysis_widget
     panel.selector.setCurrentIndex(panel.selector.findData("queue"))
+    widget.load_demo("analyses")
     panel.calculate_current()
     panel.selector.setCurrentIndex(panel.selector.findData("walkway"))
     panel.inputs["width_m"].clear()
     panel.inputs["count"].setText("incompleto")
-    widget.width_spin.setValue(3.125)
+    widget.corridor_entries["width_m"].setText("3.125")
     saved = widget.save_to_path(tmp_path / "estudio.wksim")
     assert not widget.isWindowModified()
     panel.inputs["count"].setText("otro")
     widget.load_from_path(saved)
     app.processEvents()
     assert widget.project_analyst.text() == "Héctor"
-    assert widget.width_spin.value() == 3.125
+    assert widget.corridor_entries["width_m"].text() == "3.125"
     assert panel.method == "walkway"
     assert panel.inputs["width_m"].text() == ""
     assert panel.inputs["count"].text() == "incompleto"
@@ -163,6 +166,7 @@ def test_worker_failure_preserves_cases_and_releases_controls(window, monkeypatc
 
     widget, app = window
     panel = widget.analysis_widget
+    widget.load_demo("analyses")
     panel.calculate_current()
 
     def fail(_scenario):
@@ -170,6 +174,7 @@ def test_worker_failure_preserves_cases_and_releases_controls(window, monkeypatc
 
     monkeypatch.setattr(main_window, "run_corridor_simulation", fail)
     monkeypatch.setattr(main_window.QMessageBox, "critical", lambda *_: None)
+    widget.load_demo("corridor")
     widget.simulate()
     deadline = time.monotonic() + 3
     while widget._busy and time.monotonic() < deadline:
@@ -193,17 +198,19 @@ def test_analysis_to_simulation_transfer_uses_effective_width_and_explicit_share
     answers = iter([(150, True), (60, True)])
     monkeypatch.setattr(main_window.QInputDialog, "getDouble", lambda *_args: next(answers))
     widget.prepare_analysis_simulation(result)
-    assert widget.length_spin.value() == 150
-    assert widget.width_spin.value() == 2.5
-    assert widget.flow_ab_spin.value() == 1080
-    assert widget.flow_ba_spin.value() == 720
-    assert widget.tabs.currentIndex() == 4
+    scenario = widget._scenario_from_ui()
+    assert scenario.length_m == 150
+    assert scenario.width_m == 2.5
+    assert scenario.flow_ab_pph == 1080
+    assert scenario.flow_ba_pph == 720
+    assert widget._current_workspace() == "corridor"
 
 
 def test_walkway_design_modes_invalidate_outputs_and_save_partial_drafts(window, tmp_path):
     from PySide6.QtTest import QTest
 
     widget, app = window
+    widget.load_demo("walkway")
     panel = widget.walkway_widget
     panel.fields["mode"].setCurrentIndex(panel.fields["mode"].findData("design_width"))
     assert panel.calculate()
@@ -227,8 +234,9 @@ def test_walkway_design_modes_invalidate_outputs_and_save_partial_drafts(window,
 
 def test_walkway_alternatives_are_independent_and_compared(window, monkeypatch):
     widget, _app = window
+    widget.load_demo("walkway")
     panel = widget.walkway_widget
-    panel.calculate()
+    assert panel.calculate()
     original = panel.current["id"]
     monkeypatch.setattr(
         "walksim.ui.walkway_widget.QInputDialog.getText",
@@ -249,13 +257,13 @@ def test_walkway_alternatives_are_independent_and_compared(window, monkeypatch):
 def test_walkway_controls_remain_accessible_at_small_size(window):
     widget, app = window
     widget.resize(480, 360)
-    widget.tabs.setCurrentIndex(2)
+    widget._show_tab("walkway")
     app.processEvents()
     panel = widget.walkway_widget
     assert widget.size().toTuple() == (480, 360)
     assert panel.more_button.isVisible()
     assert panel.splitter.orientation() == Qt.Orientation.Vertical
-    outer = widget.tabs.widget(2)
+    outer = widget.pages["walkway"]
     outer.ensureWidgetVisible(panel.splitter)
     app.processEvents()
     assert outer.verticalScrollBar().maximum() > 0
@@ -266,7 +274,7 @@ def test_access_dynamic_fields_drafts_theme_and_saved_results(window, tmp_path):
 
     widget, app = window
     panel = widget.access_widget
-    widget.tabs.setCurrentIndex(6)
+    widget.load_demo("access")
     assert panel.calculate()
     assert panel.cards["capacity"].text() == "3,600 peat/h"
     panel.fields["layout"].setCurrentIndex(panel.fields["layout"].findData("metro_exit"))
@@ -289,7 +297,7 @@ def test_access_dynamic_fields_drafts_theme_and_saved_results(window, tmp_path):
     app.processEvents()
     assert panel.splitter.orientation() == Qt.Orientation.Vertical
     assert panel.more_button.isVisible()
-    outer = widget.tabs.widget(6)
+    outer = widget.pages["access"]
     assert panel.minimumSizeHint().width() <= outer.viewport().width()
 
 
@@ -305,7 +313,7 @@ def test_access_worker_runs_without_blocking_file_and_close_guards(window, monke
     # Keep this a thread/lifecycle check; rendering is covered by the actual result tests.
     original_render = panel.render
     panel.render = lambda: None
-    widget._show_tab("access")
+    widget.load_demo("access")
     panel.simulate()
     assert widget._busy and not widget.save_action.isEnabled()
     deadline = time.monotonic() + 5
@@ -323,7 +331,7 @@ def test_plaza_matrix_modes_partial_drafts_and_alternatives(window, tmp_path, mo
 
     widget, app = window
     p = widget.plaza_widget
-    widget.tabs.setCurrentIndex(7)
+    widget.load_demo("plaza")
     assert p.calculate()
     assert p.cards["area"].text() == "432.0 m²"
     p.matrix.item(0, 1).setText("850")
@@ -344,11 +352,11 @@ def test_plaza_matrix_modes_partial_drafts_and_alternatives(window, tmp_path, mo
     assert p.matrix.item(0, 1).text() == "" and len(p.cases) == 2
     widget.set_theme("dark")
     widget.resize(480, 360)
-    widget.tabs.setCurrentIndex(7)
+    widget._show_tab("plaza")
     app.processEvents()
     assert p.dark and p.more_button.isVisible()
     assert p.splitter.orientation() == Qt.Orientation.Vertical
-    outer = widget.tabs.widget(7)
+    outer = widget.pages["plaza"]
     assert p.minimumSizeHint().width() <= outer.viewport().width()
 
 
@@ -357,7 +365,7 @@ def test_shared_modes_probability_drafts_and_small_screen(window, tmp_path, monk
 
     w, app = window
     p = w.shared_widget
-    w.tabs.setCurrentIndex(8)
+    w.load_demo("shared")
     assert p.calculate()
     assert p.cards["blos_ab"].text() == "N/A"
     p.fields["attempts_ab"].setText("100")
@@ -385,4 +393,102 @@ def test_shared_modes_probability_drafts_and_small_screen(window, tmp_path, monk
     app.processEvents()
     assert p.dark and p.more_button.isVisible()
     assert p.splitter.orientation() == Qt.Orientation.Vertical
-    assert p.minimumSizeHint().width() <= w.tabs.widget(8).viewport().width()
+    assert p.minimumSizeHint().width() <= w.pages["shared"].viewport().width()
+
+
+def test_blank_start_and_new_study_require_site_data(window):
+    w, _app = window
+    assert w._current_workspace() == "home"
+    assert "Inicio y alcance" in w.scope_browser.toPlainText()
+    assert w.scope_browser.document().defaultFont().family() == "Latin Modern Roman"
+    assert not w.findChild(QLabel, "versionBadge")
+    assert not w.corridor_entries["length_m"].text()
+    assert not w.walkway_widget.fields["flow_ab_pph"].text()
+    assert not w.access_widget.fields["rate_pph"].text()
+    assert not w.shared_widget.fields["ped_ab"].text()
+    assert not w.crossing_widget.fields["ped_ab"].text()
+    assert all(cell == 0 for row in w.plaza_widget.current["inputs"]["od"] for cell in row)
+    w.load_demo("walkway")
+    assert w.walkway_widget.fields["flow_ab_pph"].text()
+    w.setWindowModified(False)
+    w.new_project()
+    assert w._current_workspace() == "home"
+    assert not w.walkway_widget.fields["flow_ab_pph"].text()
+
+
+def test_wheel_scrolls_form_without_changing_combo_or_spin_box(window):
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QSpinBox
+
+    w, app = window
+    w.resize(480, 360)
+    w._show_tab("analyses")
+    app.processEvents()
+    scroll = w.pages["analyses"]
+    combo = w.analysis_widget.selector
+    spin = QSpinBox(w.analysis_widget)
+    spin.setValue(45)
+
+    def wheel(target):
+        point = target.rect().center()
+        event = QWheelEvent(
+            QPointF(point),
+            QPointF(target.mapToGlobal(point)),
+            QPoint(),
+            QPoint(0, -120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        QApplication.sendEvent(target, event)
+        app.processEvents()
+
+    combo.setFocus()
+    start = combo.currentIndex()
+    scroll.verticalScrollBar().setValue(0)
+    wheel(combo)
+    assert combo.currentIndex() == start
+    assert scroll.verticalScrollBar().value() > 0
+    scroll.verticalScrollBar().setValue(0)
+    wheel(spin.lineEdit())
+    assert spin.value() == 45
+    assert scroll.verticalScrollBar().value() > 0
+
+
+def test_popup_expands_to_its_contents_and_large_view_can_be_restored(window):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QDialog
+
+    w, app = window
+    w.resize(480, 360)
+    w._show_tab("walkway")
+    panel = w.walkway_widget
+    combo = panel.case_selector
+    combo.setMaximumWidth(175)
+    long_label = "Alternativa de corredor con acceso lateral para el periodo de mayor demanda"
+    combo.addItem(long_label, "alternative")
+    app.processEvents()
+    combo.showPopup()
+    app.processEvents()
+    try:
+        view = combo.view()
+        screen = combo.screen().availableGeometry()
+        assert screen.contains(view.window().geometry())
+        assert view.viewport().width() > combo.width()
+        assert view.viewport().width() >= view.fontMetrics().horizontalAdvance(long_label)
+        assert view.viewport().rect().contains(view.visualRect(combo.model().index(1, 0)).center())
+    finally:
+        combo.hidePopup()
+    old_parent = panel.canvas.parentWidget()
+    QTimer.singleShot(0, lambda: QApplication.activeModalWidget().accept())
+    panel.canvas.open_large()
+    assert panel.canvas.parentWidget() is old_parent
+    assert not isinstance(panel.canvas.parentWidget(), QDialog)
+    w.wide_action.trigger()
+    app.processEvents()
+    assert w.wide_action.isChecked() and w.banner.isHidden()
+    w.wide_action.trigger()
+    app.processEvents()
+    assert (w.width(), w.height()) == (480, 360)

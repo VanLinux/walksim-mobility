@@ -71,7 +71,7 @@ QTabBar::tab {
     color: #5F6368;
     border: 0;
     border-bottom: 3px solid transparent;
-    padding: 11px 18px;
+    padding: 8px 12px;
     font-weight: 600;
 }
 QTabBar::tab:selected {
@@ -263,8 +263,6 @@ def apply_theme(app: QApplication, mode: str) -> None:
         )
     stylesheet += f"""
         QScrollArea, QScrollArea > QWidget > QWidget {{ background: {colors["canvas"]}; }}
-        QLabel#versionBadge {{ background: #30343B; color: white; border-radius: 5px;
-            padding: 6px 10px; font-weight: 700; }}
         QPushButton#primaryButton {{ background: #30343B; color: white; }}
         QPushButton#primaryButton:hover {{ background: #4B5057; }}
         QMenu::item:selected {{ background: #4B5057; color: white; }}
@@ -286,5 +284,24 @@ def apply_theme(app: QApplication, mode: str) -> None:
         QToolButton {{ color: {colors["ink"]}; padding: 7px 4px; }}
         QPushButton:disabled {{ color: {colors["muted"]}; border-color: {colors["line"]}; }}
         QSplitter::handle {{ background: {colors["canvas"]}; width: 6px; height: 6px; }}
+    """
+    accent = "#9CC8EC" if mode == "dark" else "#194B75"
+    simulation = "#23394D" if mode == "dark" else "#E7F1FA"
+    hover = "#304B63" if mode == "dark" else "#D5E8F8"
+    stylesheet += f"""
+        QTabWidget#workspaceTabs QTabBar::tab {{ padding: 6px 10px; }}
+        QPushButton#simulationButton, QToolButton#simulationButton {{
+            background: {simulation}; color: {accent}; border: 1px solid {accent};
+            border-radius: 6px; padding: 7px 10px; font-weight: bold;
+        }}
+        QPushButton#simulationButton:hover, QToolButton#simulationButton:hover {{
+            background: {hover};
+        }}
+        QPushButton#simulationButton:disabled, QToolButton#simulationButton:disabled {{
+            background: {colors["alternate"]}; color: {colors["muted"]};
+            border-color: {colors["line"]};
+        }}
+        QGroupBox#simulationOptions {{ border-color: {accent}; }}
+        QGroupBox#simulationOptions::title {{ color: {accent}; }}
     """
     app.setStyleSheet(stylesheet)

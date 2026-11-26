@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QBoxLayout,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -42,6 +43,8 @@ from walksim.analysis.figures import draw_walkway
 from walksim.domain.walkway import WalkwayInput, evaluate_walkway, new_case, signature
 from walksim.report import display
 from walksim.sumo.walkway import run_walkway_simulation
+from walksim.ui.controls import FullComboBox
+from walksim.ui.demonstrations import blank_case, is_blank_case
 from walksim.ui.navigation import SUMMARIES
 from walksim.ui.walkway_labels import INPUT_LABELS
 from walksim.walkway_io import import_cases, input_keys, template, write_rows
@@ -99,6 +102,32 @@ class WalkwayWorker(QThread):
 
 
 class StableCanvas(FigureCanvasQTAgg):
+    def wheelEvent(self, event):  # noqa: N802
+        event.ignore()
+
+    def open_large(self):
+        page = self.parentWidget()
+        original = page.layout()
+        slot = original.indexOf(self)
+        stretch = original.stretch(slot)
+        window = page.window()
+        dialog = QDialog(window)
+        dialog.setWindowTitle("Gráfica ampliada")
+        bounds = window.screen().availableGeometry()
+        dialog.resize(min(1120, bounds.width()), min(760, bounds.height()))
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(self, 1)
+        close = QPushButton("Cerrar")
+        close.clicked.connect(dialog.accept)
+        layout.addWidget(close)
+        self.show()
+        try:
+            dialog.exec()
+        finally:
+            original.insertWidget(slot, self, stretch)
+            self.show()
+            dialog.deleteLater()
+
     def sizeHint(self):  # noqa: N802
         return QSize(720, 470)
 
@@ -115,7 +144,7 @@ class WalkwayWidget(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.cases = [new_case()]
+        self.cases = [blank_case("walkway")]
         self.selected_id = self.cases[0]["id"]
         self._loading = True
         self.dark = False
@@ -138,7 +167,7 @@ class WalkwayWidget(QWidget):
         subtitle.setObjectName("pageSubtitle")
         layout.addWidget(subtitle)
         bar = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        self.case_selector = QComboBox()
+        self.case_selector = FullComboBox()
         self.case_selector.setMinimumContentsLength(12)
         self.case_selector.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
@@ -185,7 +214,7 @@ class WalkwayWidget(QWidget):
         return next(c for c in self.cases if c["id"] == self.selected_id)
 
     def _combo(self, key, items):
-        combo = QComboBox()
+        combo = FullComboBox()
         for title, value in items:
             combo.addItem(title, value)
         combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -240,11 +269,13 @@ class WalkwayWidget(QWidget):
         layout.addWidget(box)
         toggle = QToolButton()
         toggle.setText("Opciones de microsimulación")
+        toggle.setObjectName("simulationButton")
         toggle.setCheckable(True)
         toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         toggle.setArrowType(Qt.ArrowType.RightArrow)
         layout.addWidget(toggle)
         self.sim_box = QGroupBox("04  ·  Periodos y llegadas")
+        self.sim_box.setObjectName("simulationOptions")
         form = self._form(self.sim_box)
         for key in (
             "duration_s",
@@ -265,12 +296,12 @@ class WalkwayWidget(QWidget):
         )
         source = QGroupBox("Origen de los datos editados")
         form = self._form(source)
-        self.origin = QComboBox()
+        self.origin = FullComboBox()
         self.origin.addItem("Introducido por el analista", "entered")
         self.origin.addItem("Observado en campo", "observed")
         form.addRow(self.origin)
         note = QLabel(
-            "Los valores iniciales se conservan como predeterminados hasta que se editen."
+            "Capture los datos del sitio. Los ajustes iniciales se registran como predeterminados."
         )
         note.setWordWrap(True)
         note.setObjectName("pageSubtitle")
@@ -281,6 +312,7 @@ class WalkwayWidget(QWidget):
         self.calculate_button.setObjectName("primaryButton")
         self.calculate_button.clicked.connect(self.calculate)
         self.simulate_button = QPushButton("Ejecutar microsimulación")
+        self.simulate_button.setObjectName("simulationButton")
         self.simulate_button.clicked.connect(self.simulate)
         self.import_button = QPushButton("Importar CSV")
         self.import_button.clicked.connect(self.import_csv)
@@ -355,7 +387,7 @@ class WalkwayWidget(QWidget):
         self.output_tabs.addTab(compare, "Comparar")
         charts = QWidget()
         gl = QVBoxLayout(charts)
-        self.chart_selector = QComboBox()
+        self.chart_selector = FullComboBox()
         self.chart_selector.addItem("Resumen de operación", "overview")
         self.chart_selector.addItem("Velocidad de recorridos finalizados", "speed")
         self.chart_selector.currentIndexChanged.connect(self._chart_changed)
@@ -373,6 +405,9 @@ class WalkwayWidget(QWidget):
             b.clicked.connect(handler)
             exports.addWidget(b)
         gl.addLayout(exports)
+        enlarge = QPushButton("Ampliar gráfica")
+        enlarge.clicked.connect(self.canvas.open_large)
+        charts.layout().addWidget(enlarge)
         self.output_tabs.addTab(charts, "Gráficas")
         self.memory = QTextBrowser()
         self.output_tabs.addTab(self.memory, "Método y datos")
@@ -747,7 +782,7 @@ class WalkwayWidget(QWidget):
             self.cases = copy.deepcopy(study["cases"])
             self.selected_id = study["selected_id"]
         else:
-            self.cases = [new_case()]
+            self.cases = [blank_case("walkway")]
             self.selected_id = self.cases[0]["id"]
         self.chart_selector.blockSignals(True)
         self.chart_selector.setCurrentIndex(
@@ -765,16 +800,22 @@ class WalkwayWidget(QWidget):
             return
         try:
             cases = import_cases(path)
-            if len(self.cases) + len(cases) > 30:
+            if len(self.cases) - int(is_blank_case(self.current, "walkway")) + len(cases) > 30:
                 raise ValueError("El estudio admite máximo 30 escenarios.")
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "CSV no importado", str(exc))
             return
+        if is_blank_case(self.current, "walkway"):
+            self.cases.remove(self.current)
         self.cases.extend(cases)
         self.selected_id = cases[0]["id"]
         self._refresh_selector()
         self._load_current()
         self.changed.emit()
+
+    def template_options(self):
+        choices = ("mode", "flow_type", "demand_basis", "target_los")
+        return {key: self.current["inputs"][key] for key in choices}
 
     def template_csv(self, *_args):
         path, _ = QFileDialog.getSaveFileName(
@@ -782,7 +823,7 @@ class WalkwayWidget(QWidget):
         )
         if path:
             try:
-                template(path, self.current["inputs"])
+                template(path, self.template_options())
             except (ValueError, OSError) as exc:
                 QMessageBox.warning(self, "Plantilla", str(exc))
 

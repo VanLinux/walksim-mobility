@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QLabel
 
 from walksim.project import load_project
 from walksim.ui import main_window
-from walksim.ui.navigation import LINKED_TABS, SUMMARIES, TAB_ORDER
+from walksim.ui.navigation import CORRIDOR_TABS, SUMMARIES, TAB_ORDER
 
 
 @pytest.fixture
@@ -37,13 +37,14 @@ def walkway_state():
     return state
 
 
-def test_adjacent_groups_summaries_and_subtle_identifiers(window):
+def test_corridor_group_summaries_and_subtle_identifiers(window):
     w, app = window
     assert [w.tabs.tabText(i) for i in range(w.tabs.count())] == [text for _, text in TAB_ORDER]
-    keys = [key for key, _ in TAB_ORDER]
-    assert keys.index("corridor_results") == keys.index("walkway") + 1
-    assert keys.index("corridor") == keys.index("corridor_results") + 1
-    assert keys.index("analyses") == keys.index("corridor") + 1
+    assert [w.corridor_tabs.tabText(i) for i in range(w.corridor_tabs.count())] == [
+        label for _, label in CORRIDOR_TABS
+    ]
+    assert not w.tabs.tabIcon(w.tabs.indexOf(w.corridor_tabs)).isNull()
+    assert "Entorno compartido" in w.tabs.tabToolTip(w.tabs.indexOf(w.corridor_tabs))
     for key in SUMMARIES:
         w._show_tab(key)
         app.processEvents()
@@ -54,11 +55,12 @@ def test_adjacent_groups_summaries_and_subtle_identifiers(window):
         ]
         assert len(summaries) == 1
         assert summaries[0].text() == SUMMARIES[key] and len(summaries[0].text()) < 180
-        i = w.tabs.indexOf(w.pages[key])
-        assert not w.tabs.tabIcon(i).isNull()
-        tooltip = w.tabs.tabToolTip(i)
-        assert ("Conectada:" in tooltip) == (key in LINKED_TABS)
-        assert ("Independiente:" in tooltip) == (key not in LINKED_TABS)
+        assert w._current_workspace() == key
+        tabs = w.corridor_tabs if key in dict(CORRIDOR_TABS) else w.tabs
+        i = tabs.indexOf(w.pages[key])
+        assert SUMMARIES[key] in tabs.tabToolTip(i)
+        if tabs is w.tabs:
+            assert not tabs.tabIcon(i).isNull()
 
 
 def test_shared_view_reuses_widgets_and_keeps_inputs_and_results(window, walkway_state):
@@ -130,6 +132,7 @@ def test_failed_walkway_does_not_open_a_different_result(window, monkeypatch):
     import walksim.ui.walkway_widget as module
 
     w, app = window
+    w.load_demo("walkway")
     panel = w.walkway_widget
     notes = []
 

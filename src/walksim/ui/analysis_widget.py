@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from walksim.csv_io import read_csv, write_template
 from walksim.domain.analysis import METHODS, calculate
 from walksim.report import display
+from walksim.ui.controls import FullComboBox
 from walksim.ui.navigation import SUMMARIES
 
 
@@ -50,7 +51,7 @@ class AnalysisWidget(QWidget):
         summary.setProperty("workspaceSummary", True)
         summary.setWordWrap(True)
         layout.addWidget(summary)
-        self.selector = QComboBox()
+        self.selector = FullComboBox()
         self.selector.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
@@ -85,7 +86,8 @@ class AnalysisWidget(QWidget):
             (self.calculate_button, self.import_button, self.template_button, self.delete_button)
         ):
             buttons.addWidget(button, index // 2, index % 2)
-        self.prepare_button = QPushButton("Preparar microsimulación del caso seleccionado")
+        self.prepare_button = QPushButton("Preparar microsimulación")
+        self.prepare_button.setObjectName("simulationButton")
         self.prepare_button.clicked.connect(self.prepare_simulation)
         buttons.addWidget(self.prepare_button, 2, 0, 1, 2)
         layout.addLayout(buttons)
@@ -124,7 +126,7 @@ class AnalysisWidget(QWidget):
         self.case_name.setText(self.names.get(self.method, ""))
         raw = self.drafts.get(self.method, {})
         for item in spec.fields:
-            entry = QLineEdit(raw.get(item.key, item.default))
+            entry = QLineEdit(raw.get(item.key, ""))
             entry.setToolTip(
                 f"CSV: {item.key}; unidad: {item.unit or 'sin unidad'}. "
                 "Se acepta punto o coma decimal. Sin separador de miles."

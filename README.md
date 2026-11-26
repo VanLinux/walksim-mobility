@@ -4,6 +4,22 @@
 
 El usuario no necesita editar archivos XML, utilizar NetEdit ni programar escenarios de SUMO.
 
+## Versión 3.4.3 — Inicio, espacios de trabajo e informes
+
+**Inicio** presenta el alcance, los límites y el flujo de trabajo. En **Corredores**
+se reúnen Walkway, Resultados del corredor, Corredor libre y Complementarios. Los otros
+entornos conservan sus propias entradas y resultados. Una microsimulación correcta de Walkway
+abre Resultados del corredor automáticamente.
+
+Un estudio nuevo empieza sin geometría ni aforos ilustrativos. Capture sus datos,
+importe un CSV o use **Proyecto → Cargar caso demostrativo**. Cargar presenta los datos;
+**Simular caso demostrativo** los ejecuta después. Archivo guarda el estudio completo
+en `.wksim` y exporta el informe explicativo del análisis activo en `.tex`.
+Para compilar en Overleaf, suba el `.tex` y, si existe, la carpeta `*_figuras` junto a él.
+
+Los botones azules identifican la microsimulación. Puede usar **F11** para ampliar el área
+de trabajo o **Ampliar gráfica** para examinar una figura. **Ayuda** enlaza al manual y a Overleaf.
+
 ## Versión 3.4.2 — Pestañas y navegación
 
 Todas las ventanas de trabajo, desde Walkway, muestran un resumen breve de sus cálculos y resultados.
@@ -86,7 +102,7 @@ falta de espacio. Consulte [la guía completa y los límites](docs/ACCESS_QUEUE.
 
 Abra [la comparación de dos y cuatro torniquetes](examples/AccessQueue_Metro_Comparacion.wksim)
 o importe una plantilla `examples/csv/access_*.csv`. **Simular mis datos** ejecuta
-el caso seleccionado; **Simular ejemplo** añade datos de muestra del módulo activo.
+el caso seleccionado; **Proyecto → Cargar caso demostrativo** carga los datos de muestra.
 Guarda proyectos 3.1 y lee los de 2.1/3.0, conservando copia al convertir el original.
 El reporte `.tex` incluye entradas, método, resultados y gráficas de la pestaña activa.
 

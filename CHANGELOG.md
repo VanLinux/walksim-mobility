@@ -1,5 +1,20 @@
 # Historial de cambios
 
+## 3.4.3 — Inicio, espacios de trabajo e informes
+
+- Inicio y alcance abre siempre al arrancar. La versión se consulta en Acerca de.
+- Corredores reúne Walkway, Resultados del corredor, Corredor libre y Complementarios.
+- Los estudios nuevos esperan una captura o importación. Proyecto permite cargar un caso
+  demostrativo y simularlo por separado.
+- La rueda desplaza las vistas sin cambiar los campos; las listas muestran sus opciones en
+  un desplegable ajustado a la pantalla. F11 amplía el área de trabajo y las gráficas pueden
+  abrirse en una ventana redimensionable.
+- Latin Modern, la familia derivada de Computer Modern usada por MacroNet, se utiliza
+  también en Inicio y en las gráficas. La microsimulación se identifica en azul.
+- Ayuda enlaza al manual de WalkSim en el sitio del autor y a Overleaf.
+- El informe LaTeX omite `inputenc` y explica las cifras de los casos exportados.
+  Se mantienen las fórmulas, el motor SUMO y la lectura de proyectos anteriores.
+
 ## 3.4.2 — Navegación y presentación
 
 - Resumen breve de cálculos y resultados en todas las ventanas desde Walkway.

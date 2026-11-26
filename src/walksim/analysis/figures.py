@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from matplotlib.figure import Figure
 
+from walksim.analysis.plot_style import use_plot_font
 
+
+@use_plot_font
 def draw_walkway(
     figure: Figure, result: dict | None, dark: bool = False, view: str = "overview"
 ) -> None:

@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QThread, Signal
-from PySide6.QtGui import QAction, QActionGroup, QPainter, QPalette, QPen
+from PySide6.QtCore import QSettings, Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QBoxLayout,
     QDialog,
-    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSpinBox,
     QSplitter,
     QStackedWidget,
     QTableWidget,
@@ -43,8 +42,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from walksim import __version__
 from walksim.csv_io import write_template
+from walksim.domain.analysis import METHODS
 from walksim.domain.models import CorridorScenario, DirectionResult, ProjectInfo, SimulationResult
 from walksim.project import ProjectState, load_project, save_project
 from walksim.report import write_report
@@ -53,12 +52,30 @@ from walksim.sumo.runner import run_corridor_simulation
 from walksim.ui.about_dialog import AboutDialog
 from walksim.ui.access_widget import AccessWidget
 from walksim.ui.analysis_widget import AnalysisWidget
+from walksim.ui.controls import FullComboBox, guard_form_wheel
 from walksim.ui.crossing_widget import CrossingWidget
-from walksim.ui.navigation import LINKED_TABS, RELATIONSHIPS, SUMMARIES, TAB_ORDER, tab_icon
+from walksim.ui.demonstrations import CORRIDOR_DEMO, DEMO_PREFIX, example_case, is_blank_case
+from walksim.ui.navigation import CORRIDOR_TABS, RELATIONSHIPS, SUMMARIES, TAB_ORDER, tab_icon
 from walksim.ui.plaza_widget import PlazaWidget
 from walksim.ui.shared_widget import SharedWidget
 from walksim.ui.styles import apply_theme, theme_colors
 from walksim.ui.walkway_widget import WalkwayWidget
+
+MANUAL_URL = (
+    "https://vanlinux.github.io/movilidad-urbana/software/manuales/"
+    "Manual_Usuario_WalkSim_Mobility_v3_4_2.pdf"
+)
+OVERLEAF_URL = "https://www.overleaf.com/project"
+
+CORRIDOR_ENTRIES = (
+    ("length_m", "Longitud (m)"),
+    ("width_m", "Ancho útil (m)"),
+    ("flow_ab_pph", "Flujo A → B (peat/h)"),
+    ("flow_ba_pph", "Flujo B → A (peat/h)"),
+    ("walking_speed_mps", "Velocidad de referencia (m/s)"),
+    ("analysis_time_s", "Periodo de análisis (min)"),
+    ("seed", "Semilla"),
+)
 
 
 class SimulationWorker(QThread):
@@ -107,9 +124,9 @@ class CorridorPreview(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setMinimumHeight(260)
-        self.scenario = CorridorScenario()
+        self.scenario: CorridorScenario | None = None
 
-    def set_scenario(self, scenario: CorridorScenario) -> None:
+    def set_scenario(self, scenario: CorridorScenario | None) -> None:
         self.scenario = scenario
         self.update()
 
@@ -117,6 +134,15 @@ class CorridorPreview(QWidget):
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        if self.scenario is None:
+            painter.setPen(self.palette().color(QPalette.ColorRole.Text))
+            painter.drawText(
+                self.rect().adjusted(12, 0, -12, 0),
+                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                "Capture la geometría y la demanda para ver el esquema.",
+            )
+            return
 
         rect = self.rect().adjusted(45, 55, -45, -65)
         painter.setPen(QPen(self.palette().color(QPalette.ColorRole.Mid), 2))
@@ -165,12 +191,13 @@ class MainWindow(QMainWindow):
         self._pending_walkway_case = None
         self._walkway_split_sizes = [365, 780]
 
-        self.setWindowTitle(f"WalkSim Mobility {__version__}")
+        self.setWindowTitle("WalkSim Mobility")
         self.settings = QSettings("VanLinux", "WalkSim Mobility")
         self.theme = str(self.settings.value("appearance/theme", "light"))
         if self.theme not in ("light", "dark"):
             self.theme = "light"
         apply_theme(QApplication.instance(), self.theme)
+        guard_form_wheel(QApplication.instance())
         self.setMinimumSize(480, 360)
         available = self.screen().availableGeometry()
         self.resize(min(1280, available.width()), min(820, available.height()))
@@ -183,7 +210,7 @@ class MainWindow(QMainWindow):
         self._connect_project_signals()
         self._loading = False
         self._set_clean()
-        self._show_tab("walkway")
+        self._show_tab("home")
         self._update_context_actions()
 
     def _create_actions(self) -> None:
@@ -202,18 +229,23 @@ class MainWindow(QMainWindow):
         self.report_action = QAction("Exportar reporte .tex…", self)
         self.report_action.triggered.connect(self.export_report)
 
-        self.simulate_action = QAction("Simular ejemplo", self)
-        self.simulate_action.setToolTip(
-            "Añade y ejecuta un escenario de ejemplo sin reemplazar sus alternativas."
-        )
-
+        self.demo_action = QAction("Cargar caso demostrativo", self)
+        self.demo_action.triggered.connect(self.choose_demo)
+        self.simulate_action = QAction("Simular caso demostrativo", self)
         self.simulate_action.triggered.connect(self.simulate_example)
 
-        self.manual_action = QAction("Guía de uso", self)
-        self.manual_action.triggered.connect(self.show_guide)
+        self.wide_action = QAction("Ampliar área de trabajo", self)
+        self.wide_action.setCheckable(True)
+        self.wide_action.setShortcut("F11")
+        self.wide_action.toggled.connect(self.set_wide_view)
+
+        self.manual_action = QAction("Manual", self)
+        self.manual_action.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(MANUAL_URL)))
+        self.overleaf_action = QAction("Link Overleaf", self)
+        self.overleaf_action.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(OVERLEAF_URL)))
         self.method_action = QAction("Metodología Walkway", self)
-        self.method_action.triggered.connect(lambda: self.show_guide(methodology=True))
-        self.about_action = QAction("Acerca de…", self)
+        self.method_action.triggered.connect(self.show_methodology)
+        self.about_action = QAction("Acerca de", self)
         self.about_action.triggered.connect(self.show_about)
 
         self.theme_actions = QActionGroup(self)
@@ -238,45 +270,44 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.report_action)
         file_menu.addSeparator()
         file_menu.addAction(self.quit_action)
-        simulation_menu = self.menuBar().addMenu("Simulación")
-        simulation_menu.addAction(self.simulate_action)
+        project_menu = self.menuBar().addMenu("Proyecto")
+        project_menu.addActions([self.demo_action, self.simulate_action])
 
         appearance_menu = self.menuBar().addMenu("Apariencia")
         appearance_menu.addActions(self.theme_actions.actions())
+        appearance_menu.addSeparator()
+        appearance_menu.addAction(self.wide_action)
 
         help_menu = self.menuBar().addMenu("Ayuda")
-        help_menu.addActions([self.manual_action, self.method_action, self.about_action])
+        help_menu.addActions([self.manual_action, self.overleaf_action, self.method_action])
+        help_menu.addSeparator()
+        help_menu.addAction(self.about_action)
 
     def _build_ui(self) -> None:
         central = QWidget()
         central.setAutoFillBackground(True)
         root = QVBoxLayout(central)
+        self.root_layout = root
         root.setContentsMargins(22, 18, 22, 12)
         root.setSpacing(12)
 
-        header = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        self.header_layout = header
-        titles = QVBoxLayout()
-
+        self.banner = QWidget()
+        header = QVBoxLayout(self.banner)
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(2)
         title = QLabel("WalkSim Mobility")
         title.setObjectName("pageTitle")
         subtitle = QLabel("Ingeniería peatonal · operación, diseño y microsimulación")
         subtitle.setObjectName("pageSubtitle")
         subtitle.setWordWrap(True)
+        header.addWidget(title)
+        header.addWidget(subtitle)
+        root.addWidget(self.banner)
 
-        titles.addWidget(title)
-        titles.addWidget(subtitle)
-        header.addLayout(titles, 1)
-
-        version = QLabel(f"VERSIÓN {__version__}")
-        version.setObjectName("versionBadge")
-        header.addWidget(version, 0, Qt.AlignmentFlag.AlignTop)
-        root.addLayout(header)
-
-        self.tabs = QTabWidget()
-        self.tabs.setDocumentMode(True)
-        self.tabs.setUsesScrollButtons(True)
-        self.tabs.tabBar().setExpanding(False)
+        self.tabs = self._tab_widget()
+        self.corridor_tabs = self._tab_widget()
+        self.corridor_tabs.setObjectName("workspaceTabs")
+        self.corridor_tabs.setProperty("workspace", "corridors")
         self.scope_tab = self._build_scope_tab()
         self.project_tab = self._build_project_tab()
         self.corridor_tab = self._build_corridor_tab()
@@ -312,31 +343,19 @@ class MainWindow(QMainWindow):
             "shared": self.shared_widget,
             "crossing": self.crossing_widget,
         }
-        self.pages = {}
-        for key, label in TAB_ORDER:
-            page = widgets[key] if key == "home" else self._scrollable(widgets[key])
-            page.setProperty("workspace", key)
-            self.pages[key] = page
-            self.tabs.addTab(page, label)
-        self.navigation_legend = QWidget()
-        legend_layout = QHBoxLayout(self.navigation_legend)
-        legend_layout.setContentsMargins(0, 0, 0, 0)
-        self.legend_icons = []
-        for linked, text in [(True, "Conectadas"), (False, "Independientes")]:
-            icon = QLabel()
-            self.legend_icons.append((icon, linked))
-            legend_layout.addWidget(icon)
-            label = QLabel(text)
-            label.setObjectName("pageSubtitle")
-            legend_layout.addWidget(label)
-        legend_layout.addStretch()
-        self.navigation_legend.setToolTip(
-            "Conectadas: comparten una vista de resultados o permiten preparar datos "
-            "mediante un botón. Independientes: sus datos y resultados son propios del módulo."
-        )
-        root.addWidget(self.navigation_legend)
+        self.pages = {"corridors": self.corridor_tabs}
+        for key, label in (*TAB_ORDER, *CORRIDOR_TABS):
+            if key == "corridors":
+                page = self.corridor_tabs
+            else:
+                page = widgets[key] if key == "home" else self._scrollable(widgets[key])
+                page.setProperty("workspace", key)
+                self.pages[key] = page
+            tabs = self.corridor_tabs if key in dict(CORRIDOR_TABS) else self.tabs
+            tabs.addTab(page, label)
         self._refresh_navigation_icons()
         self.tabs.currentChanged.connect(self._workspace_changed)
+        self.corridor_tabs.currentChanged.connect(self._workspace_changed)
         root.addWidget(self.tabs, 1)
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
@@ -361,61 +380,53 @@ class MainWindow(QMainWindow):
 
     def _refresh_scope_text(self) -> None:
         colors = theme_colors(self.theme)
-        browser = self.scope_browser
-        browser.setHtml(
+        font = QApplication.font()
+        self.scope_browser.document().setDefaultFont(font)
+        self.scope_browser.setHtml(
             f"""
             <style>
-              body {{ font-family: sans-serif; color: {colors["ink"]}; margin: 22px; }}
-              h1 {{ color: {colors["ink"]}; font-size: 26px; margin-bottom: 2px; }}
-              h2 {{ color: {colors["dark"]}; }}
-              .lead {{ color: {colors["muted"]}; font-size: 14px; margin-bottom: 18px; }}
-              .panel {{ background: {colors["alternate"]}; border-left: 4px solid {colors["muted"]};
-                        padding: 12px; margin: 14px 0; }}
-              table {{ border-collapse: collapse; margin: 10px 0 18px 0; width: 100%; }}
-              th, td {{ border-bottom: 1px solid {colors["line"]};
-                        padding: 7px; text-align: left; }}
-              th {{ color: {colors["dark"]}; width: 180px; }}
-              li {{ margin: 5px 0; }}
+              body {{ font-family: '{font.family()}'; color: {colors["ink"]}; margin: 18px; }}
+              h1 {{ color: {colors["ink"]}; font-size: 24pt; margin-bottom: 4px; }}
+              h2 {{ color: {colors["ink"]}; font-size: 14pt; margin-bottom: 4px; }}
+              .lead {{ color: {colors["muted"]}; font-size: 12pt; }}
               a {{ color: {colors["ink"]}; }}
             </style>
-            <h1>WalkSim Mobility</h1>
-            <p class="lead"><b>Simulación y análisis de movilidad peatonal</b><br>
-            Defina su escenario con parámetros sencillos y consulte los
-            indicadores totales y por sentido.</p>
+            <h1>Inicio y alcance</h1>
+            <p class="lead">WalkSim Mobility · Análisis de movilidad peatonal y ciclista</p>
+            <p>Herramienta libre de Héctor Alonso Benítez García · GPL v3.0</p>
 
-            <table>
-              <tr><th>Versión</th><td>{__version__}</td></tr>
-              <tr><th>Desarrollador</th><td>Héctor Alonso Benítez García</td></tr>
-              <tr><th>Licencia</th><td>GNU General Public License v3.0</td></tr>
-              <tr><th>Repositorio</th><td>
-                <a href="https://github.com/VanLinux/walksim-mobility">
-                github.com/VanLinux/walksim-mobility</a></td></tr>
-            </table>
-
-            <div class="panel">
-              <b>WalkSim 3.3 · Ingeniería peatonal y ciclista</b><br>
-              Evalúe un corredor o calcule el ancho y la demanda admisible para un LOS objetivo.
-              Duplique el escenario Base, cambie sus datos y compare las alternativas.
-              En Accesos y colas evalúe puertas, torniquetes y descargas de Metro.
-              En Plaza y flujos cruzados capture la OD local y consulte mapas de densidad.
-              En Sendero compartido evalúe PLOS, BLOS y convivencia peatón–bicicleta.
-              Los análisis de la versión 2.1 siguen disponibles en Complementarios.
-            </div>
+            <h2>¿Qué puedes hacer?</h2>
+            <p>Selecciona un entorno según el problema que quieras estudiar:</p>
+            <ul>
+              <li><b>Corredores:</b> calcula nivel de servicio, ancho o demanda admisible
+              en Walkway. Simula un tramo recto en Corredor libre y consulta ambas salidas
+              en Resultados del corredor. Complementarios reúne cálculos de aceras,
+              esperas, escaleras y cruces.</li>
+              <li><b>Accesos y colas:</b> evalúa capacidad, espera y colas en puertas,
+              torniquetes y descargas de Metro.</li>
+              <li><b>Plaza y flujos cruzados:</b> estudia recorridos de una matriz local
+              origen–destino y consulta mapas de densidad.</li>
+              <li><b>Sendero compartido:</b> evalúa el servicio peatonal y ciclista
+              por sentido, y consulta encuentros y rebases simulados.</li>
+              <li><b>Cruce semaforizado:</b> estima tiempos de recorrido y simula
+              espera, colas y cruces con un ciclo fijo.</li>
+            </ul>
             <h2>Flujo de trabajo</h2>
             <ol>
-              <li>Identifique el proyecto y escriba el nombre del analista.</li>
-              <li>Elija un análisis: capture los datos o importe su plantilla CSV.</li>
-              <li>Calcule los casos que desea añadir al estudio.</li>
-              <li>Ejecute la microsimulación del corredor cuando corresponda.</li>
-              <li>Guarde sus avances en <b>.wksim</b> y exporte el informe <b>.tex</b>.</li>
+              <li>Identifica el estudio y registra el nombre del analista en <b>Proyecto</b>.</li>
+              <li>Abre el entorno, captura tus datos o importa un CSV. Para practicar,
+              elige <b>Proyecto → Cargar caso demostrativo</b> en el menú.</li>
+              <li>Calcula y revisa las salidas. Los botones azules identifican la
+              microsimulación y sus ajustes. Walkway abre sus resultados al terminar.</li>
+              <li>Guarda el estudio como <b>.wksim</b> o exporta el informe del análisis activo
+              desde <b>Archivo</b>. El menú <b>Ayuda</b> abre el manual y Overleaf.</li>
             </ol>
-            <p>Las plantillas contienen un ejemplo editable. Los datos de ejemplo no
-            sustituyen las observaciones del sitio. Cada resultado indica su criterio y alcance.</p>
-            <p><b>Archivo:</b> Nuevo, Abrir, Guardar, Guardar como y Exportar reporte.
-            <b>Apariencia:</b> Modo claro u oscuro. Los borradores y resultados se conservan
-            en el proyecto; los archivos temporales de microsimulación no son necesarios
-            para abrirlo.</p>
-            """
+            <h2>Alcance y límites</h2>
+            <p>Se analizan instalaciones aisladas y escenarios definidos por el usuario.
+            La microsimulación no calibra los datos, no optimiza semáforos y no sustituye
+            una revisión de seguridad o accesibilidad. Usa aforos, geometría y velocidades
+            representativos del sitio para interpretar los resultados.</p>
+            """,
         )
 
     def _build_project_tab(self) -> QWidget:
@@ -432,7 +443,8 @@ class MainWindow(QMainWindow):
         form = QFormLayout(box)
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
 
-        self.project_name = QLineEdit("Corredor peatonal")
+        self.project_name = QLineEdit()
+        self.project_name.setPlaceholderText("Nombre del estudio")
         self.project_location = QLineEdit()
         self.project_analyst = QLineEdit()
         self.project_notes = QPlainTextEdit()
@@ -468,54 +480,15 @@ class MainWindow(QMainWindow):
         form = QFormLayout(parameters)
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
 
-        self.length_spin = QDoubleSpinBox()
-        self.length_spin.setRange(5.0, 2000.0)
-        self.length_spin.setDecimals(6)
-        self.length_spin.setValue(100.0)
-        self.length_spin.setSuffix(" m")
-
-        self.width_spin = QDoubleSpinBox()
-        self.width_spin.setRange(0.5, 20.0)
-        self.width_spin.setDecimals(6)
-        self.width_spin.setValue(2.5)
-        self.width_spin.setSuffix(" m")
-
-        self.flow_ab_spin = QDoubleSpinBox()
-        self.flow_ab_spin.setRange(0.0, 20000.0)
-        self.flow_ab_spin.setDecimals(6)
-        self.flow_ab_spin.setValue(600.0)
-        self.flow_ab_spin.setSuffix(" peat/h")
-
-        self.flow_ba_spin = QDoubleSpinBox()
-        self.flow_ba_spin.setRange(0.0, 20000.0)
-        self.flow_ba_spin.setDecimals(6)
-        self.flow_ba_spin.setValue(400.0)
-        self.flow_ba_spin.setSuffix(" peat/h")
-
-        self.speed_spin = QDoubleSpinBox()
-        self.speed_spin.setRange(0.2, 3.0)
-        self.speed_spin.setDecimals(6)
-        self.speed_spin.setSingleStep(0.05)
-        self.speed_spin.setValue(1.34)
-        self.speed_spin.setSuffix(" m/s")
-
-        self.period_spin = QDoubleSpinBox()
-        self.period_spin.setRange(1.0, 480.0)
-        self.period_spin.setDecimals(6)
-        self.period_spin.setValue(60.0)
-        self.period_spin.setSuffix(" min")
-
-        self.seed_spin = QSpinBox()
-        self.seed_spin.setRange(0, 2147483647)
-        self.seed_spin.setValue(42)
-
-        form.addRow("Longitud:", self.length_spin)
-        form.addRow("Ancho útil:", self.width_spin)
-        form.addRow("Flujo A → B:", self.flow_ab_spin)
-        form.addRow("Flujo B → A:", self.flow_ba_spin)
-        form.addRow("Velocidad de referencia:", self.speed_spin)
-        form.addRow("Periodo de análisis:", self.period_spin)
-        form.addRow("Semilla:", self.seed_spin)
+        self.corridor_entries = {}
+        for key, label in CORRIDOR_ENTRIES:
+            entry = QLineEdit("42" if key == "seed" else "")
+            if key != "seed":
+                entry.setPlaceholderText("Sin capturar")
+            entry.setAccessibleName(label)
+            self.corridor_entries[key] = entry
+            entry.textChanged.connect(self._update_preview)
+            form.addRow(label + ":", entry)
 
         left = QWidget()
         left_layout = QVBoxLayout(left)
@@ -528,7 +501,7 @@ class MainWindow(QMainWindow):
         left_layout.addWidget(model_note)
 
         simulate_button = QPushButton("Simular corredor")
-        simulate_button.setObjectName("primaryButton")
+        simulate_button.setObjectName("simulationButton")
         simulate_button.clicked.connect(self.simulate)
         self.simulate_button = simulate_button
         left_layout.addWidget(simulate_button)
@@ -556,16 +529,6 @@ class MainWindow(QMainWindow):
         splitter.addWidget(preview_box)
         splitter.setSizes([470, 650])
         layout.addWidget(splitter, 1)
-
-        for spin in (
-            self.length_spin,
-            self.width_spin,
-            self.flow_ab_spin,
-            self.flow_ba_spin,
-            self.speed_spin,
-            self.period_spin,
-        ):
-            spin.valueChanged.connect(self._update_preview)
 
         return page
 
@@ -599,28 +562,52 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.results_stack)
         return page
 
+    @staticmethod
+    def _tab_widget() -> QTabWidget:
+        tabs = QTabWidget()
+        tabs.setDocumentMode(True)
+        tabs.setUsesScrollButtons(True)
+        tabs.tabBar().setExpanding(False)
+        return tabs
+
     def _current_workspace(self):
         page = self.tabs.currentWidget()
+        if page is self.corridor_tabs:
+            page = self.corridor_tabs.currentWidget()
         return page.property("workspace") if page else None
 
     def _show_tab(self, key):
-        self.tabs.setCurrentWidget(self.pages[key])
+        page = self.pages[key]
+        if self.corridor_tabs.indexOf(page) >= 0:
+            if self.tabs.currentWidget() is not self.corridor_tabs:
+                # Seleccionar primero la vista interna evita transiciones intermedias.
+                self.corridor_tabs.blockSignals(True)
+                self.corridor_tabs.setCurrentWidget(page)
+                self.corridor_tabs.blockSignals(False)
+                self.tabs.setCurrentWidget(self.corridor_tabs)
+            else:
+                self.corridor_tabs.setCurrentWidget(page)
+        else:
+            self.tabs.setCurrentWidget(page)
 
     def _refresh_navigation_icons(self):
-        for key, _label in TAB_ORDER:
+        dark = self.theme == "dark"
+        for key, label in TAB_ORDER:
             index = self.tabs.indexOf(self.pages[key])
             if key in {"home", "project"}:
                 continue
-            self.tabs.setTabIcon(index, tab_icon(key in LINKED_TABS, self.theme == "dark"))
-            relation = RELATIONSHIPS.get(
-                key, "Independiente: datos y resultados propios del módulo."
+            linked = key == "corridors"
+            self.tabs.setTabIcon(index, tab_icon(linked, dark))
+            hint = (
+                "Entorno compartido: Walkway, resultados, Corredor libre y Complementarios."
+                if linked else SUMMARIES[key]
             )
-            self.tabs.setTabToolTip(index, SUMMARIES[key] + "\n\n" + relation)
-            bar = self.tabs.tabBar()
-            if hasattr(bar, "setAccessibleTabName"):
-                bar.setAccessibleTabName(index, self.tabs.tabText(index) + ". " + relation)
-        for label, linked in self.legend_icons:
-            label.setPixmap(tab_icon(linked, self.theme == "dark").pixmap(18, 16))
+            self.tabs.setTabToolTip(index, hint)
+            if hasattr(self.tabs.tabBar(), "setAccessibleTabName"):
+                self.tabs.tabBar().setAccessibleTabName(index, label + ". " + hint)
+        for key, _label in CORRIDOR_TABS:
+            index = self.corridor_tabs.indexOf(self.pages[key])
+            self.corridor_tabs.setTabToolTip(index, SUMMARIES[key] + "\n\n" + RELATIONSHIPS[key])
 
     def _workspace_changed(self, *_args):
         key = self._current_workspace()
@@ -704,8 +691,9 @@ class MainWindow(QMainWindow):
         top.addStretch()
 
         rerun = QPushButton("Simular nuevamente")
-        rerun.setObjectName("primaryButton")
-        rerun.clicked.connect(self.simulate)
+        rerun.setObjectName("simulationButton")
+        rerun.setEnabled(False)
+        rerun.clicked.connect(self.rerun_corridor)
         self.rerun_button = rerun
         top.addWidget(rerun)
         layout.addLayout(top)
@@ -765,20 +753,42 @@ class MainWindow(QMainWindow):
 
         return page
 
+    def _corridor_draft(self) -> dict[str, str]:
+        return {key: entry.text() for key, entry in self.corridor_entries.items()}
+
     def _scenario_from_ui(self) -> CorridorScenario:
-        return CorridorScenario(
-            length_m=self.length_spin.value(),
-            width_m=self.width_spin.value(),
-            flow_ab_pph=self.flow_ab_spin.value(),
-            flow_ba_pph=self.flow_ba_spin.value(),
-            walking_speed_mps=self.speed_spin.value(),
-            analysis_time_s=self.period_spin.value() * 60.0,
-            seed=self.seed_spin.value(),
-        )
+        values = {}
+        for key, label in CORRIDOR_ENTRIES:
+            raw = self.corridor_entries[key].text().strip()
+            try:
+                value = int(raw) if key == "seed" else float(raw.replace(",", "."))
+                if not math.isfinite(value) or (key == "seed" and value > 2147483647):
+                    raise ValueError()
+            except (ValueError, OverflowError) as exc:
+                raise ValueError(f"{label}: capture un valor válido.") from exc
+            values[key] = value * 60 if key == "analysis_time_s" else value
+        scenario = CorridorScenario(**values)
+        if errors := scenario.validate():
+            raise ValueError("\n".join(errors))
+        return scenario
 
     def _update_preview(self, *_args) -> None:
         if hasattr(self, "preview"):
-            self.preview.set_scenario(self._scenario_from_ui())
+            try:
+                self.preview.set_scenario(self._scenario_from_ui())
+            except ValueError:
+                self.preview.set_scenario(None)
+        if hasattr(self, "pages") and not self._loading:
+            self._update_context_actions()
+
+    def set_wide_view(self, enabled: bool) -> None:
+        if enabled:
+            self._normal_geometry = self.saveGeometry()
+            self.banner.hide()
+            self.showMaximized()
+        else:
+            self.restoreGeometry(self._normal_geometry)
+        self._apply_responsive_layout()
 
     @staticmethod
     def _scrollable(page: QWidget) -> QScrollArea:
@@ -812,6 +822,10 @@ class MainWindow(QMainWindow):
 
     def _apply_responsive_layout(self) -> None:
         width = self.width()
+        compact_window = width < 700 or self.height() < 520
+        self.banner.setVisible(not compact_window and not self.wide_action.isChecked())
+        margins = (12, 8, 12, 8) if compact_window else (22, 18, 22, 12)
+        self.root_layout.setContentsMargins(*margins)
         if hasattr(self, "walkway_widget"):
             self.walkway_widget.adapt(width)
             self.access_widget.adapt(width)
@@ -825,7 +839,6 @@ class MainWindow(QMainWindow):
         direction = (
             QBoxLayout.Direction.TopToBottom if width < 650 else QBoxLayout.Direction.LeftToRight
         )
-        self.header_layout.setDirection(direction)
         self.results_header_layout.setDirection(direction)
         self.shared_results_header_layout.setDirection(direction)
         columns = 1 if width < 650 else (2 if width < 1100 else 4)
@@ -839,7 +852,20 @@ class MainWindow(QMainWindow):
             self.cards_layout.setColumnStretch(column, 1)
 
     def simulate(self) -> None:
-        self._start_corridor_simulation(self._scenario_from_ui())
+        try:
+            scenario = self._scenario_from_ui()
+        except ValueError as exc:
+            QMessageBox.warning(self, "Datos del escenario", str(exc))
+            return
+        self._start_corridor_simulation(scenario)
+
+    def rerun_corridor(self) -> None:
+        if self.simulation_records:
+            last = self.simulation_records[-1]
+            self._start_corridor_simulation(
+                CorridorScenario(**last["scenario"]),
+                example=last.get("name", "").startswith(DEMO_PREFIX),
+            )
 
     def _start_corridor_simulation(self, scenario, *, example=False) -> None:
         errors = scenario.validate()
@@ -869,7 +895,7 @@ class MainWindow(QMainWindow):
         self.plaza_widget.setEnabled(not busy)
         self.shared_widget.setEnabled(not busy)
         self.crossing_widget.setEnabled(not busy)
-        self.rerun_button.setEnabled(not busy)
+        self.rerun_button.setEnabled(not busy and bool(self.simulation_records))
         for action in (
             self.new_action,
             self.open_action,
@@ -995,16 +1021,8 @@ class MainWindow(QMainWindow):
         for widget in (self.project_name, self.project_location, self.project_analyst):
             widget.textChanged.connect(self._mark_dirty)
         self.project_notes.textChanged.connect(self._mark_dirty)
-        for widget in (
-            self.length_spin,
-            self.width_spin,
-            self.flow_ab_spin,
-            self.flow_ba_spin,
-            self.speed_spin,
-            self.period_spin,
-            self.seed_spin,
-        ):
-            widget.valueChanged.connect(self._mark_dirty)
+        for widget in self.corridor_entries.values():
+            widget.textChanged.connect(self._mark_dirty)
         self.analysis_widget.changed.connect(self._mark_dirty)
         self.walkway_widget.changed.connect(self._mark_dirty)
         self.walkway_widget.changed.connect(self._refresh_results_heading)
@@ -1016,14 +1034,19 @@ class MainWindow(QMainWindow):
     def _mark_dirty(self, *_args) -> None:
         if not self._loading:
             self.setWindowModified(True)
+            self._update_context_actions()
 
     def _set_clean(self) -> None:
         title = self.current_file.name if self.current_file else "Estudio sin guardar"
-        self.setWindowTitle(f"WalkSim Mobility {__version__} — {title}[*]")
+        self.setWindowTitle(f"WalkSim Mobility — {title}[*]")
         self.setWindowModified(False)
 
     def collect_project(self) -> ProjectState:
         self.analysis_widget._store_draft()
+        try:
+            corridor, draft = self._scenario_from_ui(), None
+        except ValueError:
+            corridor, draft = CorridorScenario(), self._corridor_draft()
         return ProjectState(
             ProjectInfo(
                 self.project_name.text(),
@@ -1031,7 +1054,7 @@ class MainWindow(QMainWindow):
                 self.project_analyst.text(),
                 self.project_notes.toPlainText(),
             ),
-            self._scenario_from_ui(),
+            corridor,
             self.analysis_widget.method,
             self.analysis_widget.drafts,
             self.analysis_widget.names,
@@ -1042,6 +1065,7 @@ class MainWindow(QMainWindow):
             self.plaza_widget.export_state(),
             self.shared_widget.export_state(),
             self.crossing_widget.export_state(),
+            corridor_draft=draft,
         )
 
     def save_to_path(self, path: str | Path) -> Path:
@@ -1122,7 +1146,13 @@ class MainWindow(QMainWindow):
         self.project_location.setText(state.project.location)
         self.project_analyst.setText(state.project.analyst)
         self.project_notes.setPlainText(state.project.notes)
-        self._import_corridor(asdict(state.corridor))
+        draft = state.corridor_draft
+        if draft is None:
+            self._set_corridor_entries(state.corridor)
+        else:
+            for key, raw in draft.items():
+                self.corridor_entries[key].setText(raw)
+        self._update_preview()
         self.analysis_widget.restore(
             state.active_method, state.drafts, state.draft_names, state.analyses
         )
@@ -1157,11 +1187,17 @@ class MainWindow(QMainWindow):
             self._show_tab("crossing")
         self._sync_corridor_results()
         self._loading = False
+        self.rerun_button.setEnabled(bool(self.simulation_records))
+        self._update_context_actions()
 
     def new_project(self, *_args) -> None:
         if self._busy or not self._confirm_discard():
             return
-        self._apply_project(ProjectState())
+        self._apply_project(ProjectState(
+            project=ProjectInfo(name=""),
+            corridor_draft={key: "42" if key == "seed" else "" for key in self.corridor_entries},
+        ))
+        self._show_tab("home")
         self.current_file = None
         self._set_clean()
 
@@ -1180,21 +1216,20 @@ class MainWindow(QMainWindow):
             if scope
             else "Seleccione una ventana de trabajo para exportar su reporte."
         )
-        self.simulate_action.setEnabled(bool(scope) and scope != "analyses" and not self._busy)
-        self.simulate_action.setToolTip(
-            "Añadir y simular un ejemplo de " + label
-            if scope and scope != "analyses"
-            else "Los análisis complementarios se resuelven con el botón Calcular."
-            if scope == "analyses"
-            else "Seleccione una ventana con microsimulación."
+        self.demo_action.setEnabled(not self._busy)
+        self.simulate_action.setEnabled(not self._busy and self._demo_ready(scope))
+        self.simulate_action.setStatusTip(
+            "Ejecuta el caso demostrativo seleccionado. Use primero Cargar caso demostrativo."
         )
 
     def _active_report_state(self):
         state = self.collect_project()
         if self._current_workspace() == "corridor":
-            # No exportar una simulación antigua como si correspondiera al formulario actual.
-            current = asdict(self._scenario_from_ui())
-            state.simulations = [r for r in state.simulations if r["scenario"] == current]
+            # No exportar una ejecución antigua como si correspondiera al formulario actual.
+            state.simulations = (
+                [r for r in state.simulations if r["scenario"] == asdict(state.corridor)]
+                if state.corridor_draft is None else []
+            )
         return select_report_state(state, self._active_scope())
 
     def export_report(self, *_args) -> None:
@@ -1251,7 +1286,7 @@ class MainWindow(QMainWindow):
             self,
             "Geometría del corredor",
             "Longitud a simular (m):",
-            self.length_spin.value(),
+            self.preview.scenario.length_m if self.preview.scenario else 100,
             5,
             2000,
             3,
@@ -1272,7 +1307,7 @@ class MainWindow(QMainWindow):
         x = result["inputs"]
         period = 5 if result["method"] == "platoon" else x["period_min"]
         total = x["count"] * 60 / period
-        scenario = asdict(self._scenario_from_ui())
+        scenario = asdict(CorridorScenario())
         scenario.update(
             length_m=length,
             width_m=result["metrics"]["Ancho efectivo (m)"],
@@ -1288,19 +1323,14 @@ class MainWindow(QMainWindow):
         self._import_corridor(scenario)
         self.statusBar().showMessage("Escenario preparado; pulse Simular corredor para ejecutarlo.")
 
+    def _set_corridor_entries(self, scenario: CorridorScenario) -> None:
+        for key, value in asdict(scenario).items():
+            if key == "analysis_time_s":
+                value /= 60
+            self.corridor_entries[key].setText(str(value))
+
     def _import_corridor(self, values: dict) -> None:
-        scenario = CorridorScenario(**values)
-        pairs = (
-            (self.length_spin, scenario.length_m),
-            (self.width_spin, scenario.width_m),
-            (self.flow_ab_spin, scenario.flow_ab_pph),
-            (self.flow_ba_spin, scenario.flow_ba_pph),
-            (self.speed_spin, scenario.walking_speed_mps),
-            (self.period_spin, scenario.analysis_time_s / 60),
-            (self.seed_spin, scenario.seed),
-        )
-        for widget, value in pairs:
-            widget.setValue(value)
+        self._set_corridor_entries(CorridorScenario(**values))
         self._update_preview()
         self._show_tab("corridor")
         self._mark_dirty()
@@ -1317,53 +1347,119 @@ class MainWindow(QMainWindow):
         else:
             event.ignore()
 
-    def simulate_example(self, *_args) -> None:
-        if self._busy:
-            return
-        scope = self._active_scope()
-        if scope == "corridor":
-            self._start_corridor_simulation(
-                CorridorScenario(analysis_time_s=120, flow_ab_pph=180, flow_ba_pph=120),
-                example=True,
-            )
-            return
-        panels = {
+    def _demo_panel(self, scope):
+        return {
             "walkway": self.walkway_widget,
             "access": self.access_widget,
             "plaza": self.plaza_widget,
             "shared": self.shared_widget,
             "crossing": self.crossing_widget,
-        }
-        panel = panels.get(scope)
-        if panel is None:
-            QMessageBox.information(
-                self,
-                "Simular ejemplo",
-                "Seleccione una ventana con microsimulación. "
-                "En Complementarios use Calcular para resolver el análisis.",
-            )
+        }.get(scope)
+
+    def _demo_ready(self, scope):
+        if scope == "corridor":
+            try:
+                return self._scenario_from_ui() == CORRIDOR_DEMO
+            except ValueError:
+                return False
+        panel = self._demo_panel(scope)
+        return panel is not None and panel.current["name"].startswith(DEMO_PREFIX)
+
+    def choose_demo(self, *_args):
+        if self._busy:
             return
-        limit = 2 if scope == "crossing" else 30
-        if len(panel.cases) >= limit:
-            QMessageBox.information(
-                self,
-                "Escenarios",
-                f"Esta ventana admite {limit} escenarios. Guarde sus avances y libere un "
-                "espacio o cree un estudio nuevo para añadir el ejemplo.",
-            )
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Cargar caso demostrativo")
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("¿En qué entorno quieres cargar los datos de ejemplo?"))
+        options = FullComboBox(dialog)
+        for key, title in SCOPE_TITLES.items():
+            options.addItem(title, key)
+        options.setCurrentIndex(max(0, options.findData(self._active_scope())))
+        layout.addWidget(options)
+        buttons = QHBoxLayout()
+        load = QPushButton("Cargar")
+        load.setObjectName("primaryButton")
+        load.setDefault(True)
+        load.clicked.connect(dialog.accept)
+        cancel = QPushButton("Cancelar")
+        cancel.clicked.connect(dialog.reject)
+        buttons.addStretch()
+        buttons.addWidget(cancel)
+        buttons.addWidget(load)
+        layout.addLayout(buttons)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.load_demo(options.currentData())
+        dialog.deleteLater()
+
+    def load_demo(self, scope):
+        if self._busy:
             return
-        # Datos ilustrativos propios de cada módulo; nunca se reemplaza el caso del usuario.
-        inputs = {"duration_s": 120}
-        if scope == "plaza":
-            inputs["warmup_s"] = 0
-        example = panel.case_factory("Ejemplo · " + SCOPE_TITLES[scope])
-        example["inputs"].update(inputs)
-        panel.cases.append(example)
-        panel.selected_id = example["id"]
-        panel._refresh_selector()
-        panel._load_current()
+        if scope == "corridor":
+            has_data = any(
+                raw.strip() and (key != "seed" or raw != "42")
+                for key, raw in self._corridor_draft().items()
+            )
+            if has_data and not self._demo_ready(scope):
+                answer = QMessageBox.question(
+                    self,
+                    "Cargar caso demostrativo",
+                    "¿Reemplazar los datos de captura de Corredor libre por el ejemplo? "
+                    "Las ejecuciones guardadas se conservan.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+            self._import_corridor(asdict(CORRIDOR_DEMO))
+        elif scope == "analyses":
+            panel = self.analysis_widget
+            if (panel.case_name.text() or any(e.text() for e in panel.inputs.values())) and (
+                QMessageBox.question(
+                    self,
+                    "Cargar caso demostrativo",
+                    "¿Reemplazar el borrador del análisis seleccionado por el ejemplo? "
+                    "Los casos calculados se conservan.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                ) != QMessageBox.StandardButton.Yes
+            ):
+                return
+            for field in METHODS[panel.method].fields:
+                panel.inputs[field.key].setText(str(field.default))
+            panel.case_name.setText(DEMO_PREFIX + METHODS[panel.method].title)
+        else:
+            panel = self._demo_panel(scope)
+            if panel is None:
+                return
+            replace_empty = is_blank_case(panel.current, scope)
+            limit = 2 if scope == "crossing" else 30
+            if len(panel.cases) - int(replace_empty) >= limit:
+                QMessageBox.information(
+                    self, "Escenarios",
+                    f"Esta ventana admite {limit} escenarios. Libere un espacio para el ejemplo.",
+                )
+                return
+            if replace_empty:
+                panel.cases.remove(panel.current)
+            example = example_case(scope, SCOPE_TITLES[scope])
+            panel.cases.append(example)
+            panel.selected_id = example["id"]
+            panel._refresh_selector()
+            panel._load_current()
+            panel.changed.emit()
+        self._show_tab(scope)
         self._mark_dirty()
-        panel.simulate()
+        self.statusBar().showMessage("Caso demostrativo cargado · " + SCOPE_TITLES[scope])
+
+    def simulate_example(self, *_args):
+        scope = self._active_scope()
+        if self._busy or not self._demo_ready(scope):
+            return
+        if scope == "corridor":
+            self._start_corridor_simulation(CORRIDOR_DEMO, example=True)
+        else:
+            self._demo_panel(scope).simulate()
 
     def _crossing_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -1400,79 +1496,39 @@ class MainWindow(QMainWindow):
         if not busy and self._pending_walkway_case is not None:
             self._open_walkway_results()
 
-    def show_guide(self, *_args, methodology: bool = False) -> None:
+    def show_methodology(self) -> None:
         dialog = QDialog(self)
-        dialog.setWindowTitle("Metodología" if methodology else "Guía de uso · WalkSim 3")
+        dialog.setWindowTitle("Metodología Walkway")
         dialog.resize(
             min(760, self.screen().availableGeometry().width()),
             min(640, self.screen().availableGeometry().height()),
         )
         layout = QVBoxLayout(dialog)
         browser = QTextBrowser()
-        if methodology:
-            browser.setHtml(
-                "<h1>Walkway · método y mediciones</h1>"
-                "<p>HCM 7, capítulo 24, tablas 24-1 y 24-2: LOS por espacio peatonal, "
-                "con umbrales convertidos exactamente a SI.</p>"
-                "<p>Qd = Qh / PHF para demanda horaria. Si se proporciona un conteo directo, "
-                "se usa Qd = 60N/T sin volver a aplicar PHF. T es 15 min en flujo aleatorio "
-                "y 5 min para pelotones. Un PHF de 15 min no sustituye el conteo de 5 min.</p>"
-                "<p>q = Qd/(60 WE), D = q/(60 S), M = 1/D. El diseño inverso busca un ancho "
-                "o demanda admisible con margen para cumplir un LOS objetivo o mejor. "
-                "Depende de la velocidad introducida; no predice ni calibra esa velocidad.</p>"
-                "<p>La ocupación se integra durante el periodo observado posterior al "
-                "calentamiento. "
-                "Los tiempos corresponden a la cohorte que entra en ese periodo y termina antes "
-                "del fin del despeje. El LOS simulado es indicativo del promedio global.</p>"
-                "<p>La pendiente ≤5 % se documenta con la velocidad introducida. Los obstáculos "
-                "reducen el ancho útil uniforme; no se dibujan como obstáculos puntuales. "
-                "El ancho calculado no sustituye mínimos normativos de accesibilidad.</p>"
-            )
-        else:
-            browser.setHtml(
-                "<h1>Su primer estudio Walkway</h1>"
-                "<ol><li>En Proyecto, indique nombre, ubicación y analista.</li>"
-                "<li>En Walkway elija evaluar operación, diseñar ancho o calcular "
-                "demanda admisible.</li>"
-                "<li>Introduzca la geometría y la demanda horaria con PHF, o el conteo "
-                "directo.</li>"
-                "<li>Pulse Calcular escenario. Revise LOS, ancho útil y demanda/capacidad.</li>"
-                "<li>Use Duplicar escenario para crear alternativas y la pestaña "
-                "Comparar para evaluarlas.</li>"
-                "<li>Despliegue Opciones de microsimulación para ajustar "
-                "calentamiento, periodo y semilla. "
-                "Pulse Ejecutar microsimulación; al terminar se abre Resultados del corredor "
-                "con el origen Walkway y sus tablas y gráficas.</li>"
-                "<li>En Archivo guarde .wksim y exporte el reporte .tex. Los archivos "
-                "2.1 se pueden abrir; "
-                "guarde una copia en formato 3 para conservar el original.</li></ol>"
-                "<p>Los cambios de datos marcan los resultados como pendientes de actualización. "
-                "Los valores predeterminados se distinguen de los introducidos u observados.</p>"
-                "<h2>Sendero compartido</h2><p>Elija PLOS, BLOS o ambos; "
-                "indique flujos por sentido "
-                "o conteos de 15 min. Para BLOS documente la probabilidad de demora de rebases, "
-                "directamente o con intentos y demorados observados. Sin esos datos BLOS es N/A. "
-                "Calcule y simule para comparar tasas de eventos y tiempos por grupo.</p>"
-                "<h2>Plaza y flujos cruzados</h2><p>Seleccione plantilla y accesos, introduzca las "
-                "tasas OD en peat/h o importe una matriz. Calcule la geometría y ejecute Simular "
-                "mis datos. En Gráficas elija el mapa; Resultados OD muestra "
-                "tiempos por movimiento. "
-                "La matriz guía y las plantillas de escenarios se descargan desde el módulo.</p>"
-                "<h2>Accesos y colas</h2><p>Abra la pestaña Accesos y colas "
-                "y elija acceso individual "
-                "o Metro. Configure dispositivos, demanda, áreas y periodos. Calcular capacidad "
-                "obtiene la relación demanda/capacidad; Simular mis datos ejecuta los recorridos "
-                "y la atención. Duplique el caso para comparar otra cantidad de torniquetes.</p>"
-                "<p>Descarga masiva pide pasajeros, duración e intervalo entre trenes. "
-                "Método y datos explica la cola equivalente y sus límites. El servicio de "
-                "escaleras se introduce como capacidad; la geometría vertical corresponde "
-                "a una fase posterior.</p>"
-            )
+        browser.setHtml(
+            "<h1>Walkway · método y mediciones</h1>"
+            "<p>HCM 7, capítulo 24, tablas 24-1 y 24-2: LOS por espacio peatonal, "
+            "con umbrales convertidos exactamente a SI.</p>"
+            "<p>Qd = Qh / PHF para demanda horaria. Si se proporciona un conteo directo, "
+            "se usa Qd = 60N/T sin volver a aplicar PHF. T es 15 min en flujo aleatorio "
+            "y 5 min para pelotones. Un PHF de 15 min no sustituye el conteo de 5 min.</p>"
+            "<p>q = Qd/(60 WE), D = q/(60 S), M = 1/D. El diseño inverso busca un ancho "
+            "o demanda admisible con margen para cumplir un LOS objetivo o mejor. "
+            "Depende de la velocidad introducida; no predice ni calibra esa velocidad.</p>"
+            "<p>La ocupación se integra durante el periodo observado posterior al "
+            "calentamiento. "
+            "Los tiempos corresponden a la cohorte que entra en ese periodo y termina antes "
+            "del fin del despeje. El LOS simulado es indicativo del promedio global.</p>"
+            "<p>La pendiente ≤5 % se documenta con la velocidad introducida. Los obstáculos "
+            "reducen el ancho útil uniforme; no se dibujan como obstáculos puntuales. "
+            "El ancho calculado no sustituye mínimos normativos de accesibilidad.</p>"
+        )
         layout.addWidget(browser)
         close = QPushButton("Cerrar")
         close.clicked.connect(dialog.accept)
         layout.addWidget(close)
         dialog.exec()
+        dialog.deleteLater()
 
     def show_about(self) -> None:
         dialog = AboutDialog(self)

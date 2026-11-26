@@ -6,6 +6,7 @@ from matplotlib.colors import Normalize
 from matplotlib.figure import Figure
 from matplotlib.patches import Polygon, Rectangle
 
+from walksim.analysis.plot_style import use_plot_font
 from walksim.domain.plaza import NAMES, PORTS, PlazaInput, polygon, ports
 
 VIEW_LABELS = dict(
@@ -16,6 +17,7 @@ VIEW_LABELS = dict(
 )
 
 
+@use_plot_font
 def draw_plaza(figure, raw, result=None, dark=False, view="mean_density"):
     figure.clear()
     bg, ink, line = ("#292B2F", "#E7E8E9", "#60656B") if dark else ("#FFFFFF", "#30343B", "#C7CCD1")

@@ -6,17 +6,19 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 TAB_ORDER = (
     ("home", "Inicio"),
     ("project", "Proyecto"),
-    ("walkway", "Walkway"),
-    ("corridor_results", "Resultados del corredor"),
-    ("corridor", "Corredor libre"),
-    ("analyses", "Complementarios"),
+    ("corridors", "Corredores"),
     ("access", "Accesos y colas"),
     ("plaza", "Plaza y flujos cruzados"),
     ("shared", "Sendero compartido"),
     ("crossing", "Cruce semaforizado"),
 )
 
-LINKED_TABS = {"walkway", "corridor_results", "corridor", "analyses"}
+CORRIDOR_TABS = (
+    ("walkway", "Walkway"),
+    ("corridor_results", "Resultados del corredor"),
+    ("corridor", "Corredor libre"),
+    ("analyses", "Complementarios"),
+)
 
 SUMMARIES = {
     "walkway": "Calcula nivel de servicio, ancho o demanda admisible; compara escenarios "

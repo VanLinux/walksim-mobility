@@ -193,12 +193,12 @@ def test_crossing_ui_worker_guard_and_small_screen(simulated, tmp_path, monkeypa
         panel = w.crossing_widget
         panel.current["inputs"].update(a["inputs"])
         panel._load_current()
-        w.tabs.setCurrentIndex(9)
+        w._show_tab("crossing")
         w.resize(480, 360)
         w.show()
         app.processEvents()
         assert not panel.advanced_body.isVisible()
-        assert panel.minimumSizeHint().width() <= w.tabs.widget(9).viewport().width()
+        assert panel.minimumSizeHint().width() <= w.pages["crossing"].viewport().width()
         panel.simulate()
         assert w._busy and not w.save_action.isEnabled() and not w.open_action.isEnabled()
         deadline = time.monotonic() + 5

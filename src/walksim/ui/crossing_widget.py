@@ -9,7 +9,6 @@ from html import escape
 from PySide6.QtCore import QRectF, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
-    QComboBox,
     QFileDialog,
     QGridLayout,
     QGroupBox,
@@ -35,6 +34,8 @@ from walksim.domain.crossing import (
 from walksim.report import display
 from walksim.sumo.crossing import run_crossing_simulation
 from walksim.ui.access_widget import AccessWidget
+from walksim.ui.controls import FullComboBox
+from walksim.ui.demonstrations import blank_case, is_blank_case
 from walksim.ui.navigation import SUMMARIES
 from walksim.ui.walkway_widget import ORIGINS
 
@@ -80,6 +81,7 @@ class CrossingDiagram(QWidget):
 
 
 class CrossingWidget(AccessWidget):
+    workspace_key = "crossing"
     fresh = staticmethod(fresh)
     case_factory = staticmethod(new_case)
     export_stem = "cruce"
@@ -127,7 +129,8 @@ class CrossingWidget(AccessWidget):
         note.setWordWrap(True)
         note.setObjectName("pageSubtitle")
         layout.addWidget(note)
-        advanced = QGroupBox("Opciones de simulación")
+        advanced = QGroupBox("Opciones de microsimulación")
+        advanced.setObjectName("simulationOptions")
         advanced.setCheckable(True)
         advanced.setChecked(False)
         self.advanced_body = QWidget()
@@ -139,7 +142,7 @@ class CrossingWidget(AccessWidget):
         self.advanced_body.hide()
         advanced.toggled.connect(self.advanced_body.setVisible)
         layout.addWidget(advanced)
-        self.origin = QComboBox()
+        self.origin = FullComboBox()
         self.origin.addItem("Dato introducido por el analista", "entered")
         self.origin.addItem("Dato observado en campo", "observed")
         layout.addWidget(self.origin)
@@ -156,8 +159,7 @@ class CrossingWidget(AccessWidget):
             b.clicked.connect(handler)
             if i < 2:
                 buttons.addWidget(b, i, 0, 1, 2)
-                if i == 1:
-                    b.setObjectName("primaryButton")
+                b.setObjectName("simulationButton" if handler == self.simulate else "primaryButton")
             else:
                 buttons.addWidget(b, 2, i - 2)
         layout.addLayout(buttons)
@@ -349,7 +351,7 @@ class CrossingWidget(AccessWidget):
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "CSV", str(exc))
             return
-        if any(c.get("analytical") or c.get("simulation") for c in self.cases):
+        if any(not is_blank_case(c, "crossing") for c in self.cases):
             answer = QMessageBox.question(
                 self, "Importar cruce", "Se reemplazarán los casos de este módulo. ¿Continuar?"
             )
@@ -367,12 +369,12 @@ class CrossingWidget(AccessWidget):
         )
         if path:
             try:
-                template(path, self.current["inputs"])
+                template(path)
             except (ValueError, OSError) as exc:
                 QMessageBox.warning(self, "Plantilla", str(exc))
 
     def restore(self, study):
-        self.cases = copy.deepcopy(study["cases"]) if study else [new_case()]
+        self.cases = copy.deepcopy(study["cases"]) if study else [blank_case("crossing")]
         self.selected_id = study["selected_id"] if study else self.cases[0]["id"]
         self._refresh_selector()
         self._load_current()

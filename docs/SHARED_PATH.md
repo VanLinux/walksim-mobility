@@ -23,7 +23,8 @@ del proyecto. Los métodos de escaleras ya existentes siguen en sus módulos ant
     desde Archivo; conserve la carpeta de figuras junto al informe.
 
 El botón **Simular mis datos** dentro de esta pestaña ejecuta el caso actual.
-**Simulación → Simular ejemplo** añade y simula un sendero compartido de muestra.
+**Proyecto → Cargar caso demostrativo** añade un sendero de muestra que
+se puede ejecutar con **Simular caso demostrativo**.
 Los botones de esta pestaña calculan y simulan los datos del usuario.
 
 ## Demanda y unidades

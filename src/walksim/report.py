@@ -124,7 +124,6 @@ def build_report(
     stamp = datetime.now(ZoneInfo("America/Mexico_City")).strftime("%d/%m/%Y %H:%M")
     parts = [
         r"""\documentclass[11pt,letterpaper]{article}
-\usepackage[utf8]{inputenc}
 \IfFileExists{spanish.ldf}{\usepackage[spanish,es-nodecimaldot]{babel}}
   {\usepackage[english]{babel}}
 \usepackage{lmodern}
@@ -195,7 +194,20 @@ Los valores no sustituyen una evaluación de seguridad vial, accesibilidad o eva
             else []
         ),
     ]
+    from walksim.report_reading import reading_notes
     from walksim.walkway_report import sections
+
+    parts += [
+        r"""\section{Lectura de los resultados}
+Las tablas de entradas documentan qué se evaluó y con qué datos. Cada apartado distingue
+los indicadores calculados con fórmulas de las mediciones obtenidas en microsimulación.
+En las gráficas, lee las unidades en los ejes o la escala de color y verifica el periodo
+de observación. Una categoría o un promedio sólo describe las condiciones del caso:
+revisa también el tamaño de la muestra, los pendientes y los límites del método.
+"""
+    ]
+    for label, reading in reading_notes(state):
+        parts.append(r"\paragraph{" + tex_escape(label) + "} " + tex_escape(reading))
 
     def with_results(study):
         return (
@@ -324,7 +336,7 @@ sin disponer de los archivos temporales originales.
 
 Antes de tomar decisiones de diseño, el analista debe revisar la representatividad de aforos,
 velocidades, ocupaciones, periodos críticos, geometría y población atendida. Un valor por defecto
-es un ejemplo editable, no una observación del sitio. Los promedios espaciales no permiten
+es un supuesto editable, no una observación del sitio. Los promedios espaciales no permiten
 inferir densidades locales máximas. La ausencia de ocupación tiene densidad cero y espacio
 sin valor finito; no se presenta como un espacio cero.
 

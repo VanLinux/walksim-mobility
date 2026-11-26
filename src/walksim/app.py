@@ -14,7 +14,7 @@ from walksim.ui.main_window import MainWindow
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("WalkSim Mobility")
-    app.setApplicationDisplayName(f"WalkSim Mobility {__version__}")
+    app.setApplicationDisplayName("WalkSim Mobility")
     app.setApplicationVersion(__version__)
     app.setOrganizationName("VanLinux")
     app.setStyle("Fusion")

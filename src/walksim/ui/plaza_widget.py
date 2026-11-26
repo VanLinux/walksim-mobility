@@ -42,6 +42,8 @@ from walksim.plaza_io import export_matrix, import_cases, import_matrix, templat
 from walksim.report import display
 from walksim.sumo.plaza import run_plaza_simulation
 from walksim.ui.access_widget import AccessWidget
+from walksim.ui.controls import FullComboBox
+from walksim.ui.demonstrations import blank_case, is_blank_case
 from walksim.ui.navigation import SUMMARIES
 from walksim.ui.walkway_widget import ORIGINS
 from walksim.walkway_io import write_rows
@@ -64,6 +66,7 @@ class PlazaWorker(QThread):
 
 
 class PlazaWidget(AccessWidget):
+    workspace_key = "plaza"
     case_factory = staticmethod(new_case)
     fresh = staticmethod(fresh)
     export_stem = "plaza"
@@ -150,11 +153,12 @@ class PlazaWidget(AccessWidget):
         ml.addLayout(buttons)
         layout.addWidget(box)
         box = QGroupBox("04 · Simulación y malla")
+        box.setObjectName("simulationOptions")
         form = self._form(box)
         for k in ["arrival", "duration_s", "warmup_s", "clearance_s", "bin_s", "cell_m", "seed"]:
             self._row(form, k)
         layout.addWidget(box)
-        self.origin = QComboBox()
+        self.origin = FullComboBox()
         self.origin.addItem("Dato introducido por el analista", "entered")
         self.origin.addItem("Dato observado en campo", "observed")
         layout.addWidget(self.origin)
@@ -171,8 +175,7 @@ class PlazaWidget(AccessWidget):
             b.clicked.connect(handler)
             if i < 2:
                 controls.addWidget(b, i, 0, 1, 2)
-                if i == 1:
-                    b.setObjectName("primaryButton")
+                b.setObjectName("simulationButton" if handler == self.simulate else "primaryButton")
             else:
                 controls.addWidget(b, 2, i - 2)
         layout.addLayout(controls)
@@ -185,7 +188,7 @@ class PlazaWidget(AccessWidget):
             "Compare casos con igual matriz, periodos, celda y semilla. "
             "Cada microsimulación se ejecuta desde su caso seleccionado."
         )
-        self.chart_selector = QComboBox()
+        self.chart_selector = FullComboBox()
         for label, value in VIEWS:
             self.chart_selector.addItem(label, value)
         self.chart_selector.currentIndexChanged.connect(self._chart_changed)
@@ -495,7 +498,7 @@ class PlazaWidget(AccessWidget):
         )
 
     def restore(self, study):
-        self.cases = copy.deepcopy(study["cases"]) if study else [new_case()]
+        self.cases = copy.deepcopy(study["cases"]) if study else [blank_case("plaza")]
         self.selected_id = study["selected_id"] if study else self.cases[0]["id"]
         self.chart_selector.blockSignals(True)
         self.chart_selector.setCurrentIndex(
@@ -513,11 +516,13 @@ class PlazaWidget(AccessWidget):
             return
         try:
             cases = import_cases(path)
-            if len(self.cases) + len(cases) > 30:
+            if len(self.cases) - int(is_blank_case(self.current, "plaza")) + len(cases) > 30:
                 raise ValueError("Máximo 30 escenarios.")
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "CSV", str(exc))
             return
+        if is_blank_case(self.current, "plaza"):
+            self.cases.remove(self.current)
         self.cases.extend(cases)
         self.selected_id = cases[0]["id"]
         self._refresh_selector()
@@ -530,7 +535,7 @@ class PlazaWidget(AccessWidget):
         )
         if path:
             try:
-                template(path, self.current["inputs"])
+                template(path, {k: self.current["inputs"][k] for k in CHOICES})
             except (ValueError, OSError) as exc:
                 QMessageBox.warning(self, "CSV", str(exc))
 

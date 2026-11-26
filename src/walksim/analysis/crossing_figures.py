@@ -2,7 +2,10 @@
 
 from matplotlib.figure import Figure
 
+from walksim.analysis.plot_style import use_plot_font
 
+
+@use_plot_font
 def draw_crossing(figure, inputs, result=None, dark=False):
     from walksim.domain.crossing import CrossingInput
 

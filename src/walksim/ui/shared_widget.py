@@ -38,6 +38,8 @@ from walksim.report import display
 from walksim.shared_io import import_cases, template
 from walksim.sumo.shared import run_shared_simulation
 from walksim.ui.access_widget import AccessWidget
+from walksim.ui.controls import FullComboBox
+from walksim.ui.demonstrations import blank_case, is_blank_case
 from walksim.ui.navigation import SUMMARIES
 from walksim.ui.walkway_widget import ORIGINS
 from walksim.walkway_io import write_rows
@@ -60,6 +62,7 @@ class SharedWorker(QThread):
 
 
 class SharedWidget(AccessWidget):
+    workspace_key = "shared"
     fresh = staticmethod(fresh)
     case_factory = staticmethod(new_case)
     export_stem = "sendero"
@@ -131,6 +134,8 @@ class SharedWidget(AccessWidget):
             form = self._form(box)
             for k in keys:
                 self._row(form, k)
+            if "duration_s" in keys:
+                box.setObjectName("simulationOptions")
             if "delay_source" in keys:
                 self.delay_box = box
                 note = QLabel(
@@ -146,7 +151,7 @@ class SharedWidget(AccessWidget):
         self.hint.setWordWrap(True)
         self.hint.setObjectName("pageSubtitle")
         layout.addWidget(self.hint)
-        self.origin = QComboBox()
+        self.origin = FullComboBox()
         self.origin.addItem("Dato introducido por el analista", "entered")
         self.origin.addItem("Dato observado en campo", "observed")
         layout.addWidget(self.origin)
@@ -163,8 +168,7 @@ class SharedWidget(AccessWidget):
             b.clicked.connect(handler)
             if i < 2:
                 controls.addWidget(b, i, 0, 1, 2)
-                if i == 1:
-                    b.setObjectName("primaryButton")
+                b.setObjectName("simulationButton" if handler == self.simulate else "primaryButton")
             else:
                 controls.addWidget(b, 2, i - 2)
         layout.addLayout(controls)
@@ -410,7 +414,7 @@ class SharedWidget(AccessWidget):
             self._last_plot = key
 
     def restore(self, study):
-        self.cases = copy.deepcopy(study["cases"]) if study else [new_case()]
+        self.cases = copy.deepcopy(study["cases"]) if study else [blank_case("shared")]
         self.selected_id = study["selected_id"] if study else self.cases[0]["id"]
         self._refresh_selector()
         self._load_current()
@@ -421,11 +425,13 @@ class SharedWidget(AccessWidget):
             return
         try:
             cases = import_cases(path)
-            if len(cases) + len(self.cases) > 30:
+            if len(self.cases) - int(is_blank_case(self.current, "shared")) + len(cases) > 30:
                 raise ValueError("Máximo 30 escenarios por módulo.")
         except (ValueError, OSError) as exc:
             QMessageBox.warning(self, "CSV", str(exc))
             return
+        if is_blank_case(self.current, "shared"):
+            self.cases.remove(self.current)
         self.cases.extend(cases)
         self.selected_id = cases[0]["id"]
         self._refresh_selector()
@@ -438,7 +444,7 @@ class SharedWidget(AccessWidget):
         )
         if path:
             try:
-                template(path, self.current["inputs"])
+                template(path, {k: self.current["inputs"][k] for k in CHOICES})
             except (ValueError, OSError) as exc:
                 QMessageBox.warning(self, "CSV", str(exc))
 

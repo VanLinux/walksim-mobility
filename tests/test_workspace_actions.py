@@ -62,6 +62,7 @@ def test_scoped_report_includes_only_its_workspace(mixed, scope):
         assert (tex_escape("SENTINEL_" + name) in text) == (name == scope)
     assert (r"\section{Microsimulación peatonal}" in text) == (scope == "corridor")
     assert r"Héctor \& equipo" in text
+    assert "Lectura de los resultados" in text and "inputenc" not in text
     assert mixed.to_dict() == before
     if scope == "corridor":
         assert len(select_report_state(mixed, scope).simulations) == 1
@@ -104,61 +105,49 @@ def window(tmp_path, monkeypatch):
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
-def test_menus_and_examples_follow_active_module_without_overwriting(window, monkeypatch):
+def test_menus_and_demo_load_before_simulate_without_overwriting(window, monkeypatch):
     w, _app = window
     menus = {a.text(): a.menu() for a in w.menuBar().actions()}
-    assert set(menus) == {"Archivo", "Simulación", "Apariencia", "Ayuda"}
-    assert [a.text() for a in menus["Simulación"].actions()] == ["Simular ejemplo"]
-    for index in (0, 1):
-        w.tabs.setCurrentIndex(index)
-        assert not w.simulate_action.isEnabled() and not w.report_action.isEnabled()
-    w._show_tab("analyses")
-    assert not w.simulate_action.isEnabled() and w.report_action.isEnabled()
+    assert set(menus) == {"Archivo", "Proyecto", "Apariencia", "Ayuda"}
+    assert [a.text() for a in menus["Proyecto"].actions()] == [
+        "Cargar caso demostrativo", "Simular caso demostrativo",
+    ]
+    opened = []
+    monkeypatch.setattr(
+        main_window.QDesktopServices, "openUrl", lambda url: opened.append(url.toString())
+    )
+    w.manual_action.trigger()
+    w.overleaf_action.trigger()
+    assert opened == [main_window.MANUAL_URL, main_window.OVERLEAF_URL]
+    assert w._current_workspace() == "home"
+    assert not w.simulate_action.isEnabled() and not w.report_action.isEnabled()
     calls = []
-    panels = {
-        2: w.walkway_widget,
-        6: w.access_widget,
-        7: w.plaza_widget,
-        8: w.shared_widget,
-        9: w.crossing_widget,
-    }
-    for index, panel in panels.items():
-        initial = copy.deepcopy(panel.cases)
-        # User data must not be used as the example's input, nor be overwritten.
-        panel.current["inputs"]["length_m" if index != 6 else "approach_m"] = 123
-        initial = copy.deepcopy(panel.cases)
-        monkeypatch.setattr(panel, "simulate", lambda p=panel: calls.append(p))
-        w.tabs.setCurrentIndex(index)
-        assert w.simulate_action.isEnabled()
-        w.simulate_action.trigger()
-        assert w.tabs.currentIndex() == index and calls[-1] is panel
-        assert panel.cases[:-1] == initial
+    for scope, (factory, evaluate) in MODULES.items():
+        panel = w._demo_panel(scope)
+        panel.cases = [factory("Captura del usuario")]
+        panel.selected_id = panel.cases[0]["id"]
+        original = copy.deepcopy(panel.cases)
+        monkeypatch.setattr(panel, "simulate", lambda scope=scope: calls.append(scope))
+        w._show_tab(scope)
+        assert not w.simulate_action.isEnabled()
+        w.load_demo(scope)
+        assert scope not in calls and not panel.current["analytical"]
+        assert panel.cases[:-1] == original
         assert panel.current["name"].startswith("Ejemplo · ")
         assert not panel.current["simulation"]
-        getattr(
-            {2: walkway, 6: access, 7: plaza, 8: shared, 9: crossing}[index],
-            {
-                2: "evaluate_walkway",
-                6: "evaluate_access",
-                7: "evaluate_plaza",
-                8: "evaluate_shared",
-                9: "evaluate_crossing",
-            }[index],
-        )(panel.current["inputs"])
-    # The crossing limit is preserved, with no deletion of either case.
+        evaluate(panel.current["inputs"])
+        assert w.simulate_action.isEnabled()
+        w.simulate_action.trigger()
+        assert w._current_workspace() == scope and calls[-1] == scope
     saved = copy.deepcopy(w.crossing_widget.cases)
     notes = []
     monkeypatch.setattr(main_window.QMessageBox, "information", lambda *args: notes.append(args))
-    w.simulate_example()
+    w.load_demo("crossing")
     assert w.crossing_widget.cases == saved and notes
     w._busy = True
     w._set_busy(True)
-    assert not w.simulate_action.isEnabled() and not w.report_action.isEnabled()
-    w.tabs.setCurrentIndex(2)
+    assert not w.demo_action.isEnabled() and not w.simulate_action.isEnabled()
     assert not w.report_action.isEnabled()
-    w._busy = False
-    w._set_busy(False)
-    assert w.report_action.isEnabled() and w.simulate_action.isEnabled()
 
 
 def test_export_command_scopes_data_and_refuses_stale_corridor(
@@ -166,7 +155,7 @@ def test_export_command_scopes_data_and_refuses_stale_corridor(
 ):
     w, _app = window
     w._apply_project(mixed)
-    w.tabs.setCurrentIndex(9)
+    w._show_tab("crossing")
     path = tmp_path / "active.tex"
     monkeypatch.setattr(main_window.QFileDialog, "getSaveFileName", lambda *a: (str(path), ""))
     w.export_report()
@@ -176,8 +165,8 @@ def test_export_command_scopes_data_and_refuses_stale_corridor(
     # Current corridor inputs do not match either saved run. Other modules must not leak in.
     notes = []
     monkeypatch.setattr(main_window.QMessageBox, "information", lambda *a: notes.append(a))
-    w.tabs.setCurrentIndex(4)
-    w.length_spin.setValue(135)
+    w._show_tab("corridor")
+    w.corridor_entries["length_m"].setText("135")
     path.unlink()
     w.export_report()
     assert not path.exists() and notes
@@ -187,7 +176,7 @@ def test_export_command_scopes_data_and_refuses_stale_corridor(
     assert "Microsimulación peatonal" in path.read_text()
 
 
-def test_corridor_example_worker_preserves_form_and_results_are_labelled(
+def test_corridor_demo_confirms_replacement_and_results_are_labelled(
     window, monkeypatch, tmp_path
 ):
     import time
@@ -201,9 +190,20 @@ def test_corridor_example_worker_preserves_form_and_results_are_labelled(
             result=SimulationResult(*[DirectionResult()] * 3),
         ),
     )
-    w.length_spin.setValue(175)
+    w.corridor_entries["length_m"].setText("175")
+    monkeypatch.setattr(
+        main_window.QMessageBox,
+        "question",
+        lambda *a: main_window.QMessageBox.StandardButton.Cancel,
+    )
+    w.load_demo("corridor")
+    assert w.corridor_entries["length_m"].text() == "175"
+    assert not w._demo_ready("corridor")
+    monkeypatch.setattr(
+        main_window.QMessageBox, "question", lambda *a: main_window.QMessageBox.StandardButton.Yes
+    )
+    w.load_demo("corridor")
     original = asdict(w._scenario_from_ui())
-    w.tabs.setCurrentIndex(4)
     w.simulate_example()
     deadline = time.monotonic() + 5
     while w._busy and time.monotonic() < deadline:
@@ -213,7 +213,7 @@ def test_corridor_example_worker_preserves_form_and_results_are_labelled(
     assert w._current_workspace() == "corridor_results"
     assert w.simulation_records[-1]["name"] == "Ejemplo · Corredor libre"
     assert "Ejemplo" in w.result_status.text()
-    assert w.simulation_records[-1]["scenario"]["length_m"] != original["length_m"]
+    assert w.simulation_records[-1]["scenario"]["length_m"] == original["length_m"]
 
 
 def test_about_contact_opens_mail_client_and_can_copy_without_sending(window, monkeypatch):
