@@ -43,8 +43,6 @@ def check_installation(folder: Path) -> dict:
         require(bundled is not None, "No se detectó la carpeta del motor privado.")
         for executable in (installation.sumo, installation.netconvert):
             require(Path(executable).parent == bundled, "Se está usando un SUMO externo.")
-        icon = QIcon(str(Path(sys.executable).with_suffix(".ico")))
-        require(not icon.isNull(), "No se encontró el icono de WalkSim.")
     version = engine_version(installation.sumo)
     require("1.28.0" in version, "La versión de SUMO no coincide con el paquete.")
     checks.append("bundled_sumo_and_netconvert")
@@ -56,6 +54,10 @@ def check_installation(folder: Path) -> dict:
     app = QApplication.instance() or QApplication([])
     app.setStyle("Fusion")
     app.setApplicationName("WalkSim Mobility")
+    if getattr(sys, "frozen", False):
+        icon = QIcon(str(Path(sys.executable).with_suffix(".ico")))
+        require(not icon.pixmap(32, 32).isNull(), "No se encontró el icono de WalkSim.")
+        app.setWindowIcon(icon)
     window = MainWindow()
     window.show()
     app.processEvents()

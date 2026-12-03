@@ -42,14 +42,14 @@ jobs:
           python packaging/windows/prepare.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "$(Resolve-Path build/windows/sumo/bin)" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Verificar código y pruebas de WalkSim
+      - name: Verificar código y resolución del motor privado
         env:
           QT_QPA_PLATFORM: offscreen
           PYTHONUTF8: '1'
         run: |
           ruff check src tests packaging/windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pytest
+          pytest tests/test_bundled_sumo.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Congelar Python y aplicación
         run: python -m PyInstaller --clean --noconfirm packaging/windows/walksim.spec

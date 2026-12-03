@@ -1,5 +1,6 @@
 """Entrada del ejecutable; no requiere un intérprete instalado en Windows."""
 
+import faulthandler
 import json
 import multiprocessing
 import os
@@ -13,10 +14,24 @@ def launch():
     # Esta ruta permite verificar exactamente el ejecutable instalado en CI.
     if len(sys.argv) == 3 and sys.argv[1] == "--self-test":
         report = Path(sys.argv[2]).resolve()
+        report.parent.mkdir(parents=True, exist_ok=True)
         try:
+            from PySide6.QtCore import qInstallMessageHandler
+
             from walksim.installation_check import check_installation
 
-            result = check_installation(report.parent)
+            with report.with_name("runtime.log").open("w", encoding="utf-8") as log:
+                def log_message(kind, context, message):
+                    log.write(f"{kind.name}: {message}\n")
+                    log.flush()
+
+                faulthandler.enable(file=log)
+                previous = qInstallMessageHandler(log_message)
+                try:
+                    result = check_installation(report.parent)
+                finally:
+                    qInstallMessageHandler(previous)
+                    faulthandler.disable()
             result["ok"] = True
             code = 0
         except Exception:
