@@ -27,6 +27,11 @@ $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'WalkSim Mobilit
 if (-not (Test-Path $shortcut)) { throw 'No se creó el acceso directo' }
 $desktopLink = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
 if ($desktopLink.TargetPath -ne $exe) { throw 'El acceso directo no abre el ejecutable instalado' }
+$programs = [Environment]::GetFolderPath('Programs')
+$startLink = Join-Path $programs 'WalkSim Mobility/WalkSim Mobility.lnk'
+if (-not (Test-Path $startLink)) { throw 'No se creó acceso en Inicio' }
+$menuLink = (New-Object -ComObject WScript.Shell).CreateShortcut($startLink)
+if ($menuLink.TargetPath -ne $exe) { throw 'El menú Inicio tiene un destino incorrecto' }
 # Sin acceso a los Python/SUMO que pudiera tener la imagen de GitHub.
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
 $env:SUMO_HOME = Join-Path $testRoot 'SUMO externo inexistente'
@@ -39,6 +44,22 @@ $env:HTTP_PROXY = 'http://127.0.0.1:9'
 $env:HTTPS_PROXY = 'http://127.0.0.1:9'
 $env:ALL_PROXY = 'http://127.0.0.1:9'
 $env:NO_PROXY = ''
+# Abrir ambos accesos reales, con PATH aislado, antes de la prueba funcional.
+foreach ($link in @($shortcut, $startLink)) {
+    Start-Process $link
+    $deadline = (Get-Date).AddSeconds(30)
+    $running = $null
+    do {
+        Start-Sleep -Milliseconds 200
+        $running = Get-Process WalkSim -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 } |
+            Select-Object -First 1
+    } until ($running -or (Get-Date) -gt $deadline)
+    if (-not $running) { throw "No inició el acceso directo $link" }
+    if (-not $running.CloseMainWindow() -or -not $running.WaitForExit(15000)) {
+        throw 'El programa no cerró normalmente desde el acceso directo'
+    }
+}
 $report = Join-Path $reportDir 'comprobacion.json'
 $process = Start-Process $exe -ArgumentList @('--self-test', "`"$report`"") -PassThru
 if (-not $process.WaitForExit(300000)) {
@@ -70,6 +91,7 @@ if ($process.ExitCode -ne 0) { throw 'Falló la desinstalación' }
 if (Test-Path $exe) { throw 'El ejecutable sigue instalado' }
 if (-not (Test-Path (Join-Path $reportDir 'Práctica México.wksim'))) { throw 'Se perdió el ejercicio del usuario' }
 if (Test-Path $shortcut) { throw 'El acceso directo no se retiró' }
+if (Test-Path $startLink) { throw 'El acceso de Inicio no se retiró' }
 
 if ($PreviousVersion -and -not (Test-Path (Join-Path $installDir 'Trabajos del estudiante/Práctica México.wksim'))) {
     throw 'Se perdió el archivo personal dentro de la instalación'

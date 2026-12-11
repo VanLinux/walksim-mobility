@@ -90,7 +90,9 @@ if ($PreviousVersion -eq '3.5.0') {
     $null = $p.WaitForExit(15000)
     Start-Sleep -Seconds 2
     if ((Get-FileHash $exe).Hash -ne $originalHash) { throw 'La interrupción dañó el ejecutable anterior' }
-    $recoveryCheck = Join-Path $oldResults 'after-interrupt.json'
+    $recoveryDir = Join-Path $ReportDir 'recovery'
+    New-Item -ItemType Directory -Force -Path $recoveryDir | Out-Null
+    $recoveryCheck = Join-Path $recoveryDir 'after-interrupt.json'
     $p = Start-Process $exe -ArgumentList @('--self-test',"`"$recoveryCheck`"") -PassThru
     if (-not $p.WaitForExit(300000) -or $p.ExitCode -ne 0) { throw 'La versión anterior no sobrevivió' }
 }
