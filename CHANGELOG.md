@@ -1,5 +1,13 @@
 # Historial de cambios
 
+## 3.5.1 — Instalación y actualizaciones acumulativas (Windows)
+
+- Verificador manual en Acerca de para publicaciones estables de GitHub con instalador x64 válido.
+- Continuidad de identidad, ruta, accesos y configuración de Inno Setup; bloqueo de downgrades en el nuevo instalador.
+- Runtime por versión validado con SHA256 y activación final del ejecutable; conservar archivos personales.
+- Cadena de construcción, pruebas de instalación/actualización y publicación verificable en Releases.
+- Se mantienen los algoritmos, formatos .wksim y flujo de Linux.
+
 ## 3.5.0 — Terminales y áreas de transferencia
 - Inicio adopta la ficha de información y alcance de HCNet. La versión se muestra
   en esa página, en la barra de título y en Acerca de.

@@ -1,5 +1,9 @@
 WalkSim Mobility — Windows 11 x64
 
+Para actualizar, guarde sus estudios y cierre WalkSim antes de ejecutar el instalador.
+No necesita desinstalar la versión anterior. En Ayuda > Acerca de, puede buscar
+actualizaciones manualmente.
+
 Abra WalkSim Mobility desde el acceso directo del escritorio o del menú Inicio.
 
 El instalador incluye Python, las bibliotecas de la interfaz y de gráficas,

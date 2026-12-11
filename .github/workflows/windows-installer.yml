@@ -49,7 +49,7 @@ jobs:
         run: |
           ruff check src tests packaging/windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pytest tests/test_bundled_sumo.py
+          pytest tests/test_bundled_sumo.py tests/test_updates.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Congelar Python y aplicación
         run: python -m PyInstaller --clean --noconfirm packaging/windows/walksim.spec
@@ -88,7 +88,11 @@ jobs:
     name: Probar instalación y SUMO sin PATH externo
     needs: build
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        previous: ['clean', '3.4.2', '3.5.0']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -101,11 +105,13 @@ jobs:
           $installer = (Get-ChildItem installer/*.exe).FullName
           $project = Get-Content pyproject.toml -Raw
           $version = [regex]::Match($project, '(?m)^version = "([^"]+)"').Groups[1].Value
-          ./packaging/windows/test-install.ps1 -Installer $installer -ExpectedVersion $version
+          $previous = '${{ matrix.previous }}'
+          if ($previous -eq 'clean') { $previous = '' }
+          ./packaging/windows/test-install.ps1 -Installer $installer -ExpectedVersion $version -PreviousVersion $previous
       - name: Conservar resultados de instalación
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-installation-results
+          name: Windows-installation-results-${{ matrix.previous }}
           path: installation-results/
           if-no-files-found: ignore

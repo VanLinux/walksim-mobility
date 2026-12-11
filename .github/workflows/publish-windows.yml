@@ -1,0 +1,77 @@
+name: Publicar Windows verificado
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - pyproject.toml
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: walksim-windows-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Localizar construcción del mismo commit
+        id: validated
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          TAG="windows-v$VERSION"
+          if gh release view "$TAG" --json tagName >/dev/null 2>&1; then
+            echo "Ya existe $TAG; no se modifica." >&2
+            exit 1
+          fi
+          RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/windows-installer.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq '.workflow_runs[0].id // empty')
+          test -n "$RUN"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" > jobs.json
+          python3 - <<'PY'
+          import json
+          jobs = json.load(open("jobs.json"))["jobs"]
+          for case in ("clean", "3.4.2", "3.5.0"):
+              assert any(j["name"].endswith(f"({case})") and j["conclusion"] == "success" for j in jobs), case
+          PY
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: WalkSim-Windows-completo
+          run-id: ${{ steps.validated.outputs.run }}
+          github-token: ${{ github.token }}
+          path: installer
+      - name: Verificar y publicar el mismo archivo probado
+        shell: bash
+        env:
+          VERSION: ${{ steps.validated.outputs.version }}
+          TAG: ${{ steps.validated.outputs.tag }}
+          RUN: ${{ steps.validated.outputs.run }}
+        run: |
+          set -euo pipefail
+          FILE="WalkSim-Mobility-$VERSION-Windows-x64-Setup.exe"
+          cd installer
+          sha256sum -c SHA256SUMS.txt
+          test -s "$FILE"
+          cat > notes.md <<EOF
+          Instalador acumulativo para Windows 11 x64. Descargue el .exe y ejecútelo sobre
+          su instalación de WalkSim Mobility sin desinstalar. Cierre WalkSim y guarde su estudio antes.
+          Incluye SUMO 1.28.0, Python, Qt y dependencias; funciona sin Internet.
+          Conserva la ruta previa, los archivos .wksim y las preferencias. Desde Ayuda > Acerca de
+          puede buscar actualizaciones manualmente. No descarga ni instala automáticamente.
+
+          Pruebas automatizadas de instalación limpia, actualizaciones desde 3.4.2 y 3.5.0,
+          reinstalación y microsimulaciones: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN
+          Entorno Windows Server 2022; la comprobación manual en Windows 11 es adicional.
+          El instalador no está firmado digitalmente.
+          EOF
+          gh release create "$TAG" "$FILE" SHA256SUMS.txt --target "$GITHUB_SHA" \
+            --title "WalkSim Mobility $VERSION — Windows con SUMO" --notes-file notes.md --draft
+          gh release edit "$TAG" --draft=false --latest

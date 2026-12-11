@@ -43,10 +43,21 @@ def check_installation(folder: Path) -> dict:
         require(bundled is not None, "No se detectó la carpeta del motor privado.")
         for executable in (installation.sumo, installation.netconvert):
             require(Path(executable).parent == bundled, "Se está usando un SUMO externo.")
+    if bundled:
+        import json
+
+        info = json.loads((Path(sys._MEIPASS) / "build-info.json").read_text(encoding="utf-8"))
+        require(info["version"] == __version__, "Metadatos de versión inconsistentes.")
     version = engine_version(installation.sumo)
     require("1.28.0" in version, "La versión de SUMO no coincide con el paquete.")
     checks.append("bundled_sumo_and_netconvert")
 
+    expected_theme = folder / "expected-theme.txt"
+    if expected_theme.is_file():
+        settings = QSettings("VanLinux", "WalkSim Mobility")
+        require(settings.value("appearance/theme") == expected_theme.read_text().strip(),
+                "Se perdieron las preferencias previas.")
+        checks.append("preserved_native_settings")
     QSettings.setDefaultFormat(QSettings.Format.IniFormat)
     QSettings.setPath(
         QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(folder / "settings")
@@ -55,7 +66,7 @@ def check_installation(folder: Path) -> dict:
     app.setStyle("Fusion")
     app.setApplicationName("WalkSim Mobility")
     if getattr(sys, "frozen", False):
-        icon = QIcon(str(Path(sys.executable).with_suffix(".ico")))
+        icon = QIcon(str(Path(sys._MEIPASS) / "WalkSim.ico"))
         require(not icon.pixmap(32, 32).isNull(), "No se encontró el icono de WalkSim.")
         app.setWindowIcon(icon)
     window = MainWindow()
@@ -71,12 +82,23 @@ def check_installation(folder: Path) -> dict:
     window.set_theme("light")
     checks.append("gui_tabs_fonts_and_themes")
 
-    root = Path(sys.executable).parent if bundled else Path(__file__).resolve().parents[2]
+    root = Path(sys._MEIPASS) if bundled else Path(__file__).resolve().parents[2]
     examples = list((root / "examples").glob("*.wksim"))
     require(len(examples) >= 6, "No se incluyeron los estudios de ejemplo.")
     for example in examples:
         load_project(example)
     checks.append("bundled_examples")
+    legacy = folder / "legacy.wksim"
+    if legacy.is_file():
+        original = legacy.read_bytes()
+        historic = load_project(legacy)
+        window._apply_project(historic)
+        require(historic.project.analyst == "Héctor & estudiantes", "No se recuperó el analista.")
+        require(legacy.read_bytes() == original, "Se modificó un proyecto histórico.")
+        for key, _label in TAB_ORDER:
+            window._show_tab(key)
+            app.processEvents()
+        checks.append("historical_project_opened")
 
     from walksim.crossing_io import import_cases, template
     from walksim.plaza_io import export_matrix, import_matrix

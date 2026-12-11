@@ -15,7 +15,8 @@ _DLL_LOCK = Lock()
 
 def bundled_bin_directory() -> Path | None:
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / "sumo" / "bin"
+        root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+        return root / "sumo" / "bin"
     return None
 
 

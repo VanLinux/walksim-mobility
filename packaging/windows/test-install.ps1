@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Installer,
-    [Parameter(Mandatory=$true)][string]$ExpectedVersion
+    [Parameter(Mandatory=$true)][string]$ExpectedVersion,
+    [string]$PreviousVersion = ""
 )
 $ErrorActionPreference = 'Stop'
 $Installer = (Resolve-Path $Installer).Path
@@ -10,8 +11,13 @@ $reportDir = Join-Path $env:GITHUB_WORKSPACE 'installation-results'
 $env:PYTHONUTF8 = '1'
 New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
 $installLog = Join-Path $reportDir 'instalacion.log'
+if ($PreviousVersion) {
+    & "$PSScriptRoot/test-upgrade.ps1" -Installer $Installer -ExpectedVersion $ExpectedVersion `
+        -PreviousVersion $PreviousVersion -InstallDir $installDir -ReportDir $reportDir
+} else {
 $process = Start-Process $Installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", "/LOG=`"$installLog`"") -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw "Instalación fallida: $($process.ExitCode)" }
+}
 $exe = Join-Path $installDir 'WalkSim.exe'
 if (-not (Test-Path $exe)) { throw 'No se instaló WalkSim.exe' }
 if ((Get-Item $exe).VersionInfo.ProductVersion -ne $ExpectedVersion) {
@@ -51,6 +57,10 @@ $required = @('bundled_sumo_and_netconvert', 'gui_tabs_fonts_and_themes',
 foreach ($check in $required) {
     if ($result.checks -notcontains $check) { throw "Falta comprobación: $check" }
 }
+if ($PreviousVersion -and ($result.checks -notcontains 'historical_project_opened' -or
+                          $result.checks -notcontains 'preserved_native_settings')) {
+    throw 'No se comprobó apertura anterior y preferencias'
+}
 if ($process.ExitCode -ne 0) { throw "El ejecutable terminó con código $($process.ExitCode)" }
 if ($result.corridor_completed -le 0) { throw 'El corredor no completó recorridos' }
 # El desinstalador debe conservar los trabajos fuera de la instalación.
@@ -60,3 +70,7 @@ if ($process.ExitCode -ne 0) { throw 'Falló la desinstalación' }
 if (Test-Path $exe) { throw 'El ejecutable sigue instalado' }
 if (-not (Test-Path (Join-Path $reportDir 'Práctica México.wksim'))) { throw 'Se perdió el ejercicio del usuario' }
 if (Test-Path $shortcut) { throw 'El acceso directo no se retiró' }
+
+if ($PreviousVersion -and -not (Test-Path (Join-Path $installDir 'Trabajos del estudiante/Práctica México.wksim'))) {
+    throw 'Se perdió el archivo personal dentro de la instalación'
+}

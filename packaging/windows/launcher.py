@@ -11,6 +11,20 @@ from pathlib import Path
 
 def launch():
     multiprocessing.freeze_support()
+    # No iniciar otra instancia del nuevo ejecutable durante la actualización.
+    if getattr(sys, "frozen", False) and sys.platform == "win32":
+        import ctypes
+
+        kernel = ctypes.windll.kernel32
+        kernel.OpenMutexW.restype = ctypes.c_void_p
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = kernel.OpenMutexW(0x00100000, False, "VanLinux.WalkSimMobility.Setup")
+        if handle:
+            kernel.CloseHandle(handle)
+            ctypes.windll.user32.MessageBoxW(
+                None, "Espere a que termine el instalador.", "WalkSim Mobility", 0x40
+            )
+            return 1
     # Esta ruta permite verificar exactamente el ejecutable instalado en CI.
     if len(sys.argv) == 3 and sys.argv[1] == "--self-test":
         report = Path(sys.argv[2]).resolve()

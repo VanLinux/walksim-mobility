@@ -26,7 +26,7 @@ def main() -> int:
     app.setOrganizationName("VanLinux")
     app.setStyle("Fusion")
     if bundled:
-        app.setWindowIcon(QIcon(str(Path(sys.executable).with_suffix(".ico"))))
+        app.setWindowIcon(QIcon(str(Path(sys._MEIPASS) / "WalkSim.ico")))
     QLocale.setDefault(QLocale(QLocale.Language.Spanish, QLocale.Country.Mexico))
 
     window = MainWindow()

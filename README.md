@@ -4,6 +4,27 @@
 
 El usuario no necesita editar archivos XML, utilizar NetEdit ni programar escenarios de SUMO.
 
+## Versión 3.5.1 — Actualizaciones acumulativas para Windows
+
+Descargue el instalador completo desde [GitHub Releases](https://github.com/VanLinux/walksim-mobility/releases/latest).
+Cierre WalkSim y guarde el estudio; ejecute el instalador sobre la versión existente.
+En Windows, **Ayuda → Acerca de WalkSim Mobility → Buscar actualizaciones**
+comprueba manualmente la mayor versión estable de Windows con instalador publicado.
+Puede abrir la página de descarga; nunca se descarga ni ejecuta una actualización automáticamente.
+El instalador incluye SUMO 1.28.0 y bibliotecas de Python/Qt. Consulte
+[instalación, recuperación y pruebas de Windows](docs/WINDOWS_INSTALLER.md).
+
+En Fedora/Ubuntu conserve su entorno virtual y SUMO actual. Desde su repositorio
+(con cambios locales, revise antes de actualizar):
+
+```bash
+git status
+git switch main
+git pull --ff-only origin main
+.venv/bin/python -m pip install -e .
+.venv/bin/walksim
+```
+
 ## Versión 3.5.0 — Terminales y áreas de transferencia
 
 **Terminales** permite analizar zonas y andenes, dimensionar taquillas con fila

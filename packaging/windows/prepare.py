@@ -91,7 +91,8 @@ def prepare_metadata():
 
 
 def stage_distribution():
-    destination = ROOT / "dist/WalkSim"
+    release = json.loads((BUILD / "build-info.json").read_text(encoding="utf-8"))
+    destination = ROOT / "dist/WalkSim" / ("_runtime_" + release["version"])
     shutil.copytree(BUILD / "sumo", destination / "sumo", dirs_exist_ok=True)
     for name in ("LEEME.txt", "THIRD_PARTY.txt"):
         shutil.copy2(ROOT / "packaging/windows" / name, destination / name)
@@ -145,6 +146,15 @@ def stage_distribution():
                     archive.write(path, path.relative_to(ROOT))
         for filename in ("LICENSE", "README.md", "CHANGELOG.md", "pyproject.toml"):
             archive.write(ROOT / filename, filename)
+
+    # Manifest is embedded in Setup and checked before activating the root executable.
+    lines = []
+    for path in sorted(destination.rglob("*")):
+        if path.is_file():
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            lines.append(f"{digest}|{path.relative_to(destination).as_posix()}")
+    (BUILD / "runtime-manifest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
 
 
 if __name__ == "__main__":
