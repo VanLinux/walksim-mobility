@@ -96,6 +96,10 @@ if ($PreviousVersion -eq '3.5.0') {
     $p = Start-Process $exe -ArgumentList @('--self-test',"`"$recoveryCheck`"") -PassThru
     if (-not $p.WaitForExit(300000) -or $p.ExitCode -ne 0) { throw 'La versión anterior no sobrevivió' }
 }
+# El autodiagnóstico 3.5.0 cambia el tema a claro al comprobar ambos temas.
+# Restablecer la preferencia antes de medir sólo el efecto del instalador.
+Set-ItemProperty $settings -Name theme -Value 'dark'
+if ((Get-ItemProperty $settings).theme -ne 'dark') { throw 'No se preparó la preferencia de prueba' }
 # Actualización sin /DIR, ni desinstalador: la identidad previa decide la ruta.
 $other = Start-Process "$env:SystemRoot\System32\ping.exe" -ArgumentList @('-t','127.0.0.1') -PassThru -WindowStyle Hidden
 try {
