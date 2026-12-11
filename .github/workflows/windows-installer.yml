@@ -37,6 +37,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip install -e '.[dev]'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Comprobar compilación del script Inno antes de empaquetar
+        run: |
+          python -c "import runpy; runpy.run_path('packaging/windows/prepare.py')['prepare_metadata']()"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content build/windows/build-info.json -Raw | ConvertFrom-Json).version
+          $sample = "dist/WalkSim/_runtime_$version/examples"
+          New-Item -ItemType Directory -Force -Path $sample | Out-Null
+          'placeholder' | Set-Content "$sample/compilation-only.txt"
+          'placeholder' | Set-Content build/windows/runtime-manifest.txt
+          Copy-Item "$env:SystemRoot/System32/notepad.exe" dist/WalkSim/WalkSim.exe
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=$version" packaging/windows/installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Recurse -Force dist/WalkSim,dist/installer
       - name: Preparar recursos y distribución oficial de SUMO
         run: |
           python packaging/windows/prepare.py

@@ -162,7 +162,8 @@ begin
       Item := Processes.ItemIndex(I);
       Value := Item.ExecutablePath;
       if not VarIsNull(Value) and not VarIsEmpty(Value) then begin
-        Path := Lowercase(Value);
+        Path := Value;
+        Path := Lowercase(Path);
         { Exclusivamente procesos que pertenecen al directorio de WalkSim. }
         if (Path = Exe) or
            (Pos(Root + 'sumo\bin\', Path) = 1) or
